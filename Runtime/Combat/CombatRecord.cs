@@ -449,6 +449,10 @@ namespace Combat
 
 				var weaponStyle = assetForm.Appearance.CalcWeaponStyle(settings.MapDistance + 1);
 				CharacterAppearance appearance = new CharacterAppearance(assetForm.Appearance, weaponStyle);
+				if (assetForm.ViewerAnimations?.Bindings?.Length > 0)
+				{
+					appearance.AnimSet?.OverrideFromViewer(assetForm.ViewerAnimations);
+				}
 				CharacterGameStatus status;
 				if (Side.IsChainAtk(side))
 				{
