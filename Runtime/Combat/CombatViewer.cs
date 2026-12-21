@@ -57,6 +57,7 @@ namespace Combat
 
 		private static bool s_DatabaseLoaded;
 		private Coroutine m_Routine;
+		private Action m_RestoreAnimSets;
 
 		private void OnEnable()
 		{
@@ -65,6 +66,8 @@ namespace Combat
 
 		private void OnDisable()
 		{
+			m_RestoreAnimSets?.Invoke();
+			m_RestoreAnimSets = null;
 			if (Instance == this)
 			{
 				Instance = null;
@@ -214,10 +217,36 @@ namespace Combat
 #endif
 		}
 
+		private void LoadPreviewAnimSets()
+		{
+			m_RestoreAnimSets?.Invoke();
+			m_RestoreAnimSets = null;
+			TextAsset workbook = null;
+			foreach (var builder in GetComponentsInChildren<CharacterBuilder>(true))
+			{
+				var set = builder.ViewerAnimations;
+				if (set == null || !set.UseWorkbook) continue;
+				if (set.Xml == null) throw new InvalidOperationException("Missing AnimSet XML on " + builder.name);
+				if (workbook != null && workbook != set.Xml)
+					throw new InvalidOperationException("Both fighters must use the same AnimSet workbook.");
+				workbook = set.Xml;
+			}
+			if (workbook != null) m_RestoreAnimSets = AnimSetDB.PreviewWorkbook(workbook);
+		}
+
 		private IEnumerator Run()
 		{
 			SetState(State.Booting, "Booting framework");
 			yield return BootFrameworkAndData();
+			try
+			{
+				LoadPreviewAnimSets();
+			}
+			catch (Exception e)
+			{
+				SetState(State.Failed, "AnimSet preview failed. " + e.Message);
+				yield break;
+			}
 			SetState(State.Loading, "Loading game data");
 			if (SingletonMonoBehaviour<PublicObject>.Instance == null)
 			{

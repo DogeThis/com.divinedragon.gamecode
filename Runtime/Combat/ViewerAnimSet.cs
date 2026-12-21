@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Combat
 {
-	/// <summary>Project clips assigned to one viewer slot. The XML is resolved by the editor on Apply.</summary>
+	/// <summary>A game workbook row, or loose clip bindings for a compact preview.</summary>
 	[Serializable]
 	public sealed class ViewerAnimSet
 	{
@@ -16,6 +16,7 @@ namespace Combat
 		}
 
 		public TextAsset Xml;
+		public bool UseWorkbook;
 		public UnityEngine.Object Folder;
 		public string Row;
 		public Binding[] Bindings;
