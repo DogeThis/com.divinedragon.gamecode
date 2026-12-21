@@ -47,6 +47,28 @@ namespace Combat
 			StructData<AnimSetDB>.Load("AnimSet", "内容", null);
 		}
 
+		// With one full edited workbook, its sheet is the result of applying its diff to
+		// the base sheet, including deleted rows and deliberately blank cells.
+		internal static System.Action PreviewWorkbook(UnityEngine.TextAsset xml)
+		{
+			var original = (s_list, s_dictionary, s_header);
+			void Restore() => (s_list, s_dictionary, s_header) = original;
+			try
+			{
+				s_list = new StructList<AnimSetDB>();
+				s_dictionary = new StructDictionary<AnimSetDB>();
+				Import(xml.bytes, "AnimSet", "内容");
+				if (s_list.Count == 0) throw new System.IO.InvalidDataException("The AnimSet workbook is empty.");
+				Completed();
+				return Restore;
+			}
+			catch
+			{
+				Restore();
+				throw;
+			}
+		}
+
 		public AnimSetDB()
 		{
 		}
