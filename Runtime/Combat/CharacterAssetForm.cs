@@ -33,6 +33,8 @@ namespace Combat
 		// Both hero appearances share the same person index. None preserves older scenes.
 		[HideInInspector] public Gender ViewerHeroGender;
 #endif
+		[HideInInspector]
+		public ViewerAnimSet ViewerAnimations;
 		public bool InitialInvisibility { get; private set; }
 		public bool IsDone { get; private set; }
 

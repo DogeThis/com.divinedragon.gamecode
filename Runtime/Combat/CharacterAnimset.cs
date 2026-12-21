@@ -576,10 +576,15 @@ namespace Combat
 			}
 		}
 
-		public void Override(string animsetName)
+		public void Override(string animsetName) => ApplyRow(animsetName, null);
+
+		internal void OverrideFromViewer(ViewerAnimSet animations) => ApplyRow(animations.Row, animations);
+
+		private void ApplyRow(string animsetName, ViewerAnimSet animations)
 		{
+			// An empty row reuses the game's slot and hash mapping without a database entry.
 			string setTitle = null;
-			AnimSetDB row = App.StructData<AnimSetDB>.TryGet(animsetName);
+			AnimSetDB row = animations == null ? App.StructData<AnimSetDB>.TryGet(animsetName) : new AnimSetDB();
 			if (row != null)
 			{
 				setTitle = animsetName.Substring(0, animsetName.Length - 1);
@@ -623,6 +628,22 @@ namespace Combat
 
 			void applyCell(ref AnimAsset aa, string clipName, string cellValue, int hash)
 			{
+				if (animations != null)
+				{
+					foreach (var binding in animations.Bindings)
+					{
+						if (binding.Action != clipName) continue;
+						if (binding.Clear)
+							aa = null;
+						else if (binding.Clip != null)
+						{
+							aa ??= new AnimAsset();
+							aa.SetNameAndHash(binding.Clip.name, hash, binding.Clip);
+						}
+						break;
+					}
+					return;
+				}
 				if (Kaneko.IsNull(cellValue))
 				{
 					return;
@@ -1054,7 +1075,8 @@ namespace Combat
 			load(WinLoop, ref WinLoopR);
 			static void load(AnimAsset body, ref AnimAsset ride)
 			{
-				if (body)
+				// A project clip is already bound and may have no game address.
+				if (body && !body.HasProjectClip)
 				{
 					body.LoadAsync();
 					if (AnimName.IsRide(body.Name))

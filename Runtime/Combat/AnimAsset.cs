@@ -5,6 +5,7 @@ namespace Combat
 	internal sealed class AnimAsset : CharacterAssetT<AnimationClip>
 	{
 		public int Hash { get; private set; }
+		public bool HasProjectClip { get; private set; }
 
 		public AnimAsset()
 		{
@@ -15,9 +16,10 @@ namespace Combat
 			base.Name = name;
 		}
 
-		public void SetNameAndHash(string name, int hash)
+		public void SetNameAndHash(string name, int hash, AnimationClip clip = null)
 		{
-			base.Name = name;
+			Replace(name, clip);
+			HasProjectClip = clip != null;
 			Hash = hash;
 		}
 	}
