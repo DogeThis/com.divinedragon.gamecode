@@ -449,14 +449,8 @@ namespace Combat
 
 				var weaponStyle = assetForm.Appearance.CalcWeaponStyle(settings.MapDistance + 1);
 				CharacterAppearance appearance = new CharacterAppearance(assetForm.Appearance, weaponStyle);
-				var preview = assetForm.ViewerAnimations;
-				if (preview != null && preview.UseWorkbook)
-				{
-					if (StructData<AnimSetDB>.TryGet(preview.Row) == null)
-						throw new System.InvalidOperationException("Unknown AnimSet row " + preview.Row);
-					appearance.AnimSet.Override(preview.Row);
-				}
-				else if (preview?.Bindings?.Length > 0)
+				var preview = assetForm.ResolveViewerAnimations();
+				if (preview?.Bindings?.Length > 0)
 				{
 					appearance.AnimSet?.OverrideFromViewer(preview);
 				}

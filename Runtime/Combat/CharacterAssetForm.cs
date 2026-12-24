@@ -34,7 +34,13 @@ namespace Combat
 		[HideInInspector] public Gender ViewerHeroGender;
 #endif
 		[HideInInspector]
-		public ViewerAnimSet ViewerAnimations;
+		public ViewerAnimSetSource ViewerAnimationDraft;
+		// A Play Mode comparison never changes the saved draft or its active takes.
+		[NonSerialized] public ViewerAnimSet ViewerAnimationPreview;
+
+		public ViewerAnimSet ResolveViewerAnimations() =>
+			ViewerAnimationPreview ?? (ViewerAnimationDraft != null ? ViewerAnimationDraft.Resolve() : null);
+
 		public bool InitialInvisibility { get; private set; }
 		public bool IsDone { get; private set; }
 

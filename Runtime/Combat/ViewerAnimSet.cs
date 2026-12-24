@@ -3,11 +3,9 @@ using UnityEngine;
 
 namespace Combat
 {
-	/// <summary>A game workbook row, or loose clip bindings for a compact preview.</summary>
-	[Serializable]
+	/// <summary>Resolved changes for one fight. An empty set clears a temporary override.</summary>
 	public sealed class ViewerAnimSet
 	{
-		[Serializable]
 		public struct Binding
 		{
 			public string Action;
@@ -15,10 +13,8 @@ namespace Combat
 			public bool Clear;
 		}
 
-		public TextAsset Xml;
-		public bool UseWorkbook;
-		public UnityEngine.Object Folder;
-		public string Row;
-		public Binding[] Bindings;
+		public ViewerAnimSetSource Source;
+		public string Row => Source != null ? Source.Row : null;
+		public Binding[] Bindings = Array.Empty<Binding>();
 	}
 }
