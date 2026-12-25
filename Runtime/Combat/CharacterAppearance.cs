@@ -272,6 +272,9 @@ namespace Combat
 		}
 
 		public CharacterAppearance(CharacterAppearance rhs, WeaponStyle weaponStyle)
+			: this(rhs, weaponStyle, null) { }
+
+		internal CharacterAppearance(CharacterAppearance rhs, WeaponStyle weaponStyle, ViewerAnimSet replacement)
 		{
 			Dispose();
 			for (int i = 0; i < 20; i++)
@@ -298,8 +301,8 @@ namespace Combat
 			ToonShadowColor = rhs.ToonShadowColor;
 			if (Kaneko.IsNotNull(rhs.AnimsetNames))
 			{
-				AnimsetNames = new List<string>(rhs.AnimsetNames);
-				AnimSet = new CharacterAnimset(AnimsetNames, WeaponStyle);
+				AnimsetNames = ViewerAnimSet.WithLastRow(rhs.AnimsetNames, replacement?.Row);
+				AnimSet = new CharacterAnimset(AnimsetNames, WeaponStyle, replacement);
 			}
 		}
 

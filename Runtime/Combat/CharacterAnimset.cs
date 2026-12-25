@@ -567,18 +567,21 @@ namespace Combat
 		}
 
 		public CharacterAnimset(List<string> animsetNames, WeaponStyle weaponStyle)
+			: this(animsetNames, weaponStyle, null) { }
+
+		internal CharacterAnimset(List<string> animsetNames, WeaponStyle weaponStyle, ViewerAnimSet replacement)
 		{
-			char myNML = weaponStyle.ToNML();
-			List<string> names = InsertNML(animsetNames, myNML);
+			string custom = replacement?.Row;
+			var names = InsertNML(animsetNames, weaponStyle.ToNML(), name => name == custom || HasRow(name));
 			foreach (string name in names)
 			{
-				Override(name);
+				// Even a set with no bindings replaces the final entry. Its
+				// blanks inherit only from the rows we actually loaded before it.
+				ApplyRow(name, name == custom ? replacement : null);
 			}
 		}
 
 		public void Override(string animsetName) => ApplyRow(animsetName, null);
-
-		internal void OverrideFromViewer(ViewerAnimSet animations) => ApplyRow(animations.Row, animations);
 
 		private void ApplyRow(string animsetName, ViewerAnimSet animations)
 		{
@@ -1692,87 +1695,39 @@ namespace Combat
 			return (last, src);
 		}
 
-		public static List<string> InsertNML(List<string> aset, char myNML)
+		private static bool HasRow(string name) => App.StructData<AnimSetDB>.TryGet(name) != null;
+
+		public static List<string> InsertNML(List<string> aset, char myNML) =>
+			Kaneko.IsNull(aset) ? null : InsertNML(aset, myNML, HasRow);
+
+		// The editor can supply its extracted workbook instead of requiring
+		// an initialized game database. Both paths use the same load order.
+		public static List<string> InsertNML(IEnumerable<string> names, char style, Func<string, bool> exists)
 		{
-			List<string> ret = null;
-			if (Kaneko.IsNull(aset))
+			var result = new List<string>();
+			var seen = new HashSet<string>();
+			foreach (string name in names)
 			{
-				ret = null;
-			}
-			else
-			{
-				ret = new List<string>();
-				for (int i = 0; i < aset.Count; i++)
+				if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
+				string stem = name.Substring(0, name.Length - 1);
+				if (style == 'L' || style == 'M')
 				{
-					string name = aset[i];
-					bool duplicate = false;
-					for (int j = 0; j < i; j++)
-					{
-						if (name == aset[j])
-						{
-							duplicate = true;
-							break;
-						}
-					}
-
-					if (duplicate)
-					{
-						continue;
-					}
-
-					string nameN = AnimsetName.ChangeNML(name, 'N');
-					if (myNML == 'L' || myNML == 'M')
-					{
-						if (App.StructData<AnimSetDB>.TryGet(nameN) != null)
-						{
-							Add(nameN);
-						}
-
-						string nameMy = AnimsetName.ChangeNML(name, myNML);
-						if (App.StructData<AnimSetDB>.TryGet(nameMy) != null)
-						{
-							Add(nameMy);
-						}
-					}
-					else if (myNML == 'N')
-					{
-						if (App.StructData<AnimSetDB>.TryGet(nameN) != null)
-						{
-							Add(nameN);
-						}
-						else if (App.StructData<AnimSetDB>.TryGet(name) != null)
-						{
-							Add(name);
-						}
-						else
-						{
-							string nameM = AnimsetName.ChangeNML(name, 'M');
-							if (App.StructData<AnimSetDB>.TryGet(nameM) != null)
-							{
-								Add(nameM);
-							}
-							else
-							{
-								string nameL = AnimsetName.ChangeNML(name, 'L');
-								if (App.StructData<AnimSetDB>.TryGet(nameL) != null)
-								{
-									Add(nameL);
-								}
-							}
-						}
-					}
+					Add(stem + "N");
+					Add(stem + style);
+				}
+				else if (style == 'N')
+				{
+					if (!Add(stem + "N") && !Add(name) && !Add(stem + "M"))
+						Add(stem + "L");
 				}
 			}
+			return result;
 
-			return ret;
-			void Add(string s)
+			bool Add(string row)
 			{
-				if (ret.Contains(s))
-				{
-					return;
-				}
-
-				ret.Add(s);
+				if (!exists(row)) return false;
+				if (!result.Contains(row)) result.Add(row);
+				return true;
 			}
 		}
 
