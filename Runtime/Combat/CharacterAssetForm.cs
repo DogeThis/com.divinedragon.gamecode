@@ -38,8 +38,14 @@ namespace Combat
 		// A Play Mode comparison never changes the saved draft or its active takes.
 		[NonSerialized] public ViewerAnimSet ViewerAnimationPreview;
 
-		public ViewerAnimSet ResolveViewerAnimations() =>
-			ViewerAnimationPreview ?? (ViewerAnimationDraft != null ? ViewerAnimationDraft.Resolve() : null);
+		// Empty slots keep a placeholder rig and a default animation. Presets use negative indices.
+		public bool HasViewerSelection => ViewerPersonIndex != 0 || ViewerJobIndex != 0 || ViewerWeaponIndex != 0;
+
+		public ViewerAnimSet ResolveViewerAnimations()
+		{
+			if (!HasViewerSelection) return null;
+			return ViewerAnimationPreview ?? (ViewerAnimationDraft != null ? ViewerAnimationDraft.Resolve() : null);
+		}
 
 		public bool InitialInvisibility { get; private set; }
 		public bool IsDone { get; private set; }
