@@ -9,7 +9,7 @@ namespace Combat
 {
 	// The game hides every field of Magic because its own inspector isn't in the shipped build. This one stands in for it.
 	[CustomEditor(typeof(Magic), true)]
-	internal sealed class MagicEditor : Editor
+	internal class MagicEditor : Editor
 	{
 		private static readonly (string Field, string Label, string Help)[] Tracks =
 		{
@@ -90,7 +90,10 @@ namespace Combat
 			EditorGUI.BeginChangeCheck();
 			foreach ((string field, string label, string help) in Tracks)
 			{
-				DrawTrack(field, label, help);
+				if (serializedObject.FindProperty(field) != null)
+				{
+					DrawTrack(field, label, help);
+				}
 			}
 
 			relayout |= EditorGUI.EndChangeCheck();
@@ -285,6 +288,11 @@ namespace Combat
 
 			EditorGUI.EndProperty();
 		}
+	}
+
+	[CustomEditor(typeof(MagicSub), true)]
+	internal sealed class MagicSubEditor : MagicEditor
+	{
 	}
 }
 #endif
