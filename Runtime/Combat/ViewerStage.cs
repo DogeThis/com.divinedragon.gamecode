@@ -43,13 +43,16 @@ namespace Combat
 
 		public void Begin(ViewerAction request)
 		{
-			// Root motion, especially from repeated hits, can push both fighters off
-			// the preview ground. Start each comparison at the same distance.
-			for (int side = 0; side < 2; side++)
-				world.Characters[side].Move.WarpTo(marks[side]);
-			for (int side = 0; side < 2; side++)
-				world.Characters[side].Turn.SetToEnemy();
-			if (CameraManager.Instance) CameraManager.Instance.Stabilize();
+			// Keep knockback and dodges between attacks. Restore the original
+			// spacing once per pass so a loop cannot drift across the stage.
+			if (viewer.Playback.StartsPass)
+			{
+				for (int side = 0; side < 2; side++)
+					world.Characters[side].Move.WarpTo(marks[side]);
+				for (int side = 0; side < 2; side++)
+					world.Characters[side].Turn.SetToEnemy();
+				if (CameraManager.Instance) CameraManager.Instance.Stabilize();
+			}
 			world.ContinueViewerFight(request);
 		}
 

@@ -9,12 +9,16 @@ namespace Combat
 	{
 		private readonly List<ViewerAction> rows = new List<ViewerAction>();
 		private readonly HashSet<ViewerAction> started = new HashSet<ViewerAction>();
+		private bool nextStartsPass = true;
+
 		public IReadOnlyList<ViewerAction> Rows => rows;
 		public ViewerAction PlayingRow { get; private set; }
 		public ViewerAction Current { get; private set; }
 		public bool Loop { get; set; }
+		public bool StartsPass { get; private set; }
 		public int Version { get; private set; }
 		public int Remaining => rows.Count - started.Count;
+		public bool WillLoop => Loop && rows.Count > 0 && Remaining == 0;
 		public bool CanReplay => Current == null && rows.Count > 0 && Remaining == 0;
 		public bool HasPlayed(ViewerAction row) => row != PlayingRow && started.Contains(row);
 
@@ -65,12 +69,15 @@ namespace Combat
 			started.Clear();
 			PlayingRow = null;
 			Loop = false;
+			nextStartsPass = true;
 			Version++;
 		}
 
 		public void Replay()
 		{
-			if (CanReplay) started.Clear();
+			if (!CanReplay) return;
+			started.Clear();
+			nextStartsPass = true;
 		}
 
 		public void Begin()
@@ -78,6 +85,8 @@ namespace Combat
 			if (Current != null) throw new InvalidOperationException("An exchange is already playing.");
 			PlayingRow = Next;
 			if (PlayingRow == null) return;
+			StartsPass = nextStartsPass;
+			nextStartsPass = false;
 			started.Add(PlayingRow);
 			Current = PlayingRow.Snapshot();
 		}
@@ -87,7 +96,11 @@ namespace Combat
 			if (Current == null) return;
 			if (!played) Remove(PlayingRow);
 			Current = PlayingRow = null;
-			if (Loop && Remaining == 0) started.Clear();
+			// Reordering or deleting a playing row can change its index and the
+			// contents of started. Only an exhausted playlist ends this pass.
+			if (Remaining != 0) return;
+			nextStartsPass = true;
+			if (WillLoop) started.Clear();
 		}
 	}
 }
