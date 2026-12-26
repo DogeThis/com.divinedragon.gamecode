@@ -57,6 +57,29 @@ namespace Combat
 
 		private static bool s_DatabaseLoaded;
 		private Coroutine m_Routine;
+		private readonly Queue<ViewerAction> m_Actions = new Queue<ViewerAction>();
+
+		internal ViewerAction ActiveAction { get; private set; }
+		internal int QueuedActions => m_Actions.Count;
+		internal ViewerAction NextAction => m_Actions.Count > 0 ? m_Actions.Peek() : null;
+
+		// Let the first scripted fight start before the queue can take over. Between
+		// previews, keep accepting clicks while the next world loads.
+		internal bool CanQueue => Application.isPlaying && Instance == this && isActiveAndEnabled &&
+			(CurrentState == State.Playing || CurrentState == State.Finished ||
+			 (CurrentState == State.Loading && ActiveAction != null));
+
+		internal void QueueAction(ViewerAction action)
+		{
+			if (action == null) throw new ArgumentNullException(nameof(action));
+			if (!CanQueue) throw new InvalidOperationException("Start a fight first.");
+
+			m_Actions.Enqueue(action);
+			// A completed non-repeating demo has no running coroutine left to drain the queue.
+			if (m_Routine == null) m_Routine = StartCoroutine(RunFights());
+		}
+
+		internal void ClearQueuedActions() => m_Actions.Clear();
 
 		private void OnEnable()
 		{
@@ -65,6 +88,7 @@ namespace Combat
 
 		private void OnDisable()
 		{
+			ClearQueuedActions();
 			if (Instance == this)
 			{
 				Instance = null;
@@ -104,6 +128,8 @@ namespace Combat
 				return;
 			}
 
+			ClearQueuedActions();
+			ActiveAction = null;
 			if (m_Routine != null)
 			{
 				StopCoroutine(m_Routine);
@@ -230,20 +256,27 @@ namespace Combat
 				SharedCanvas.Instance.Show(true);
 			}
 
+			yield return RunFights();
+		}
+
+		private IEnumerator RunFights()
+		{
 			do
 			{
+				ActiveAction = m_Actions.Count == 0 ? null : m_Actions.Dequeue();
 				yield return RunOnce();
 				if (CurrentState == State.Failed)
 				{
-					yield break;
+					ClearQueuedActions();
+					ActiveAction = null;
+					break;
 				}
 
-				if (PlayAll)
-				{
-					PlayAllIdx++;
-				}
+				if (ActiveAction == null && PlayAll) PlayAllIdx++;
+				ActiveAction = null;
 			}
-			while (Settings.RepeatDemo || Settings.EternalCombat);
+			while (m_Actions.Count > 0 || Settings.RepeatDemo || Settings.EternalCombat);
+			m_Routine = null;
 		}
 
 		/// <summary>
@@ -320,6 +353,14 @@ namespace Combat
 			}
 			catch (Exception e)
 			{
+				if (ActiveAction != null)
+				{
+					// A queued clip or its fighter may have been removed since the click.
+					Debug.LogWarning("[CombatViewer] Skipping " + ActiveAction.Action + ". " + e.Message);
+					Teardown();
+					SetState(State.Finished, "Preview skipped");
+					yield break;
+				}
 				SetState(State.Failed, "ImportFromViewer failed: " + e);
 				yield break;
 			}
@@ -351,7 +392,7 @@ namespace Combat
 			}
 
 			ShowMasters();
-			if (Settings.EternalCombat)
+			if (Settings.EternalCombat && ActiveAction == null)
 			{
 				// Stripped editor hook: appends a dice-rolled attack (CharacterConfig.MakePhaseD) every time a phase ends.
 				FSMBuilder.RunEternalCombatAppendObserver();
@@ -359,17 +400,29 @@ namespace Combat
 
 			BuildViewerUI(cameraManager);
 			SetState(State.Playing, "Playing");
+			// A work-in-progress clip can stop sending events mid-attack. Bound just this
+			// one preview in combat time so pausing or slowing playback remains safe.
+			float remaining = ActiveAction == null ? 0f : ActiveAction.Clip.length + 15f;
 			while (CombatWorld.IsRunning)
 			{
+				if (ActiveAction != null)
+				{
+					remaining -= Time.deltaTime * CombatWorld.Instance.Timespace.FinalTimeScale;
+					if (remaining <= 0f)
+					{
+						Debug.LogWarning("[CombatViewer] Preview timed out for " + ActiveAction.Action);
+						break;
+					}
+				}
 				yield return null;
 			}
 
 			SetState(State.Finished, "Finished");
-			yield return new WaitForSeconds(1f);
+			if (m_Actions.Count == 0) yield return new WaitForSeconds(1f);
 			Teardown();
 			// Never restart faster than every 3 seconds: a fight that ends at once would otherwise flicker in and out.
 			float elapsed = Time.unscaledTime - startTime;
-			if (elapsed < 3f)
+			if (m_Actions.Count == 0 && elapsed < 3f)
 			{
 				yield return new WaitForSecondsRealtime(3f - elapsed);
 			}

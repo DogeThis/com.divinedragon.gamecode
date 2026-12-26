@@ -421,6 +421,8 @@ namespace Combat
 			}
 		}
 
+		internal ViewerAction Preview { get; private set; }
+
 		public void ImportFromViewer(CombatViewer viewer)
 		{
 			PhaseArray.Clear();
@@ -567,6 +569,18 @@ namespace Combat
 				SkillData skillData = StructData<SkillData>.Get(skillId);
 				int toSide = Side.ToEnemy(side);
 				PassiveSkills.PushSkill(skillData, side, toSide, 0, 0);
+			}
+
+			Preview = viewer.ActiveAction;
+			if (Preview != null)
+			{
+				// Build just this exchange. No edits to the scene, the assigned set or the scripted phases.
+				IsEnemyAttack = Preview.AttackSide == 1;
+				makechr(0, Preview.SlotFor(0), 0, EngageStyle.None);
+				makechr(1, Preview.SlotFor(1), 0, EngageStyle.None);
+				PhaseArray.Add(Preview.Prepare(GameStatus));
+				PostProcess();
+				return;
 			}
 
 			bool chainFound = false;

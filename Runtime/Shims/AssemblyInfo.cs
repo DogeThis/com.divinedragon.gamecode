@@ -4,4 +4,5 @@ using System.Runtime.CompilerServices;
 // The viewers package (com.divinedragon.viewers) drives game classes that the game keeps internal (FieldLoader...).
 [assembly: InternalsVisibleTo("DivineDragon.Viewers")]
 [assembly: InternalsVisibleTo("DivineDragon.Viewers.Editor")]
+[assembly: InternalsVisibleTo("DivineDragon.Viewers.Editor.Tests")]
 #endif

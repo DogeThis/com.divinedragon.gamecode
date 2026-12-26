@@ -502,7 +502,7 @@ namespace Combat
 			// Viewer: the endless fight rolls random attacks (CharacterConfig.MakePhaseD) once it runs, so the two seed
 			// phases do not tell which clips are needed. Preload every clip of both masters, otherwise the states that
 			// were masked out keep the Nul0AM template clips (no animation events, the attack never hits).
-			if (CombatViewer.Instance != null && CombatViewer.Instance.Settings != null && CombatViewer.Instance.Settings.EternalCombat)
+			if (CombatViewer.Instance != null && CombatViewer.Instance.ActiveAction == null && CombatViewer.Instance.Settings != null && CombatViewer.Instance.Settings.EternalCombat)
 			{
 				anims[0] = (PreloadAnims)long.MaxValue;
 				anims[1] = (PreloadAnims)long.MaxValue;
