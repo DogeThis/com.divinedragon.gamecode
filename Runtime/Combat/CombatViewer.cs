@@ -60,7 +60,7 @@ namespace Combat
 		internal static bool AssistOpen { get; set; }
 		internal ViewerQueue Playback { get; } = new ViewerQueue();
 		internal ViewerAction ActiveAction => Playback.Current;
-		internal int QueuedActions => Playback.Pending.Count;
+		internal int QueuedActions => Playback.Remaining;
 		internal ViewerAction NextAction => Playback.Next;
 		internal bool PreloadViewerActions => AssistOpen || ActiveAction != null || (Settings && Settings.EternalCombat);
 
@@ -76,8 +76,29 @@ namespace Combat
 			if (!CanQueue) throw new InvalidOperationException("Start a fight first.");
 
 			Playback.Add(action);
+			EnsurePlayback();
+		}
+
+		internal void ReplayQueue()
+		{
+			if (!CanQueue || !Playback.CanReplay) return;
+			Playback.Replay();
+			EnsurePlayback();
+		}
+
+		private void EnsurePlayback()
+		{
 			// A completed non-repeating demo has no running coroutine left to drain the queue.
-			if (m_Routine == null) m_Routine = StartCoroutine(RunFights());
+			if (m_Routine == null) m_Routine = StartCoroutine(ResumeQueue());
+		}
+
+		private IEnumerator ResumeQueue()
+		{
+			// StartCoroutine runs immediately, even from a paused editor. Leave the
+			// first row editable until the simulation advances.
+			yield return null;
+			if (NextAction != null) yield return RunFights();
+			else m_Routine = null;
 		}
 
 		internal void ClearQueuedActions() => Playback.Clear();
