@@ -17,15 +17,33 @@ namespace Combat
 				return;
 			}
 
-			var preview = record.Preview;
-			preview.Preload(chrs);
 			FSMAdd_WaitForTransitionCamera(0.85f);
+			AppendPreview();
+		}
+
+		internal static void AppendPreview()
+		{
+			var preview = record.Preview;
 			var actor = chrs[preview.ActorSide];
 			actor.FSM.Add(new ActionInvoke(() =>
 			{
+				try { preview.Bind(actor); }
+				catch (System.Exception error)
+				{
+					UnityEngine.Debug.LogWarning("[CombatViewer] Skipping " + preview.Action + ". " + error.Message);
+					return;
+				}
+
 				var phase = record.CurrentPhase;
 				if (preview.Pair(chrs[phase.AttackSide], phase)) BuildStandardPhase(phase);
 				preview.AppendPose(actor);
+				if (preview.Exchange)
+				{
+					// Wait on the attacker. The other fighter can still be idle when
+					// the phase starts, before the hit has scheduled its reaction.
+					var attacker = chrs[phase.AttackSide];
+					attacker.FSM.Add(new ActionWaitFunc(attacker, c => !c.IsIdle || !c.Enemy.IsIdle));
+				}
 				FSMAdd_SyncEveryone();
 			}));
 		}

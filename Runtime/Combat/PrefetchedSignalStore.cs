@@ -33,6 +33,12 @@ namespace Combat
 
 				return lastSignal;
 			}
+			internal set
+			{
+				if (value == PrefetchedSignal.Null) dic.Remove(hash);
+				else dic[hash] = value;
+				if (lastHash == hash) lastSignal = value;
+			}
 		}
 
 		public static PrefetchedSignalStore Null

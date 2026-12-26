@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Combat
@@ -13,6 +14,12 @@ namespace Combat
 		public int ActorSide { get; }
 		public int AttackSide { get; }
 		public bool Exchange { get; private set; }
+		internal bool Finisher => hash == Hash.AttackT || RuntimeAnimUtil.IsDie(hash) || Victory;
+		internal bool Solo => !NeedsAttack && !RuntimeAnimUtil.IsAttack(hash) && hash != Hash.Special1;
+		internal string PartnerAction => !Exchange ? "Idle" : hash == Hash.Repelled ? "Guard" :
+			Receiving ? "Attack" : Finisher ? "Defeat" : "Take hit";
+		internal bool Playing => restore != null;
+		private System.Action restore;
 
 		private readonly int hash;
 		private bool Victory => hash == Hash.Win || hash == Hash.WinLoop;
@@ -54,7 +61,7 @@ namespace Combat
 			bool receiving = RuntimeAnimUtil.IsDamage(hash) || RuntimeAnimUtil.IsDie(hash) ||
 				RuntimeAnimUtil.IsEvasion(hash) || RuntimeAnimUtil.IsGuard(hash) || RuntimeAnimUtil.IsParry(hash);
 			AttackSide = receiving ? Side.ToEnemy(ActorSide) : ActorSide;
-			Exchange = NeedsAttack || RuntimeAnimUtil.IsAttack(hash) || hash == Hash.Special1;
+			Exchange = !Solo;
 		}
 
 		internal string SlotFor(int side) => side == ActorSide ? Slot : Side.ToName(side);
@@ -64,7 +71,7 @@ namespace Combat
 			if (!CanPlay(Clip)) throw new InvalidOperationException("The queued clip is no longer available.");
 			if (fighters[0].Appearance?.AnimSet == null || fighters[1].Appearance?.AnimSet == null)
 				throw new InvalidOperationException("Choose both fighters in Combat Viewer.");
-			fighters[ActorSide].Appearance.AnimSet.BindViewerClip(Action, Clip);
+			Exchange = !Solo;
 			var attacker = fighters[AttackSide].Appearance.AnimSet;
 			var defender = fighters[Side.ToEnemy(AttackSide)].Appearance.AnimSet;
 			int attack = hash;
@@ -98,25 +105,47 @@ namespace Combat
 			for (int side = 0; side < 2; side++)
 			{
 				phase.MaxHP[side] = fighters[side].MaxHP;
-				phase.HP[side] = fighters[side].HP;
+				// Each rehearsal starts at full health. Looping a normal attack cannot turn it into a kill.
+				phase.HP[side] = fighters[side].MaxHP;
 			}
 			if ((phase.hitType & Phase.HitType.Hit) != 0)
 			{
-				bool lethal = hash == Hash.AttackT || RuntimeAnimUtil.IsDie(hash) || Victory;
 				int side = phase.DamageSide;
-				phase.Damage[side] = lethal ? phase.HP[side] : 3;
+				phase.Damage[side] = Finisher ? phase.HP[side] : 3;
 				phase.HP[side] -= phase.Damage[side];
 			}
 			return phase;
 		}
 
-		// The equipment and clip events are available only after the combatants finish loading.
-		// Queue the selected action even when the other side has no usable attack.
-		internal void Preload(Character[] fighters)
+		// Only the live fighter's private override controller changes. PrefetchedSignal
+		// holds timing and contact events, so it must change with the clip and be restored too.
+		internal void Bind(Character actor)
 		{
-			fighters[ActorSide].WillPlay(hash);
-			if (Exchange && NeedsAttack)
-				foreach (int candidate in Attacks) fighters[AttackSide].WillPlay(candidate);
+			if (!CanPlay(Clip)) throw new InvalidOperationException("The queued clip is no longer available.");
+			var animator = actor.BodyAnimator;
+			var controller = animator.runtimeAnimatorController as AnimatorOverrideController;
+			if (!controller || !actor.Builder.Appearance.AnimSet.Owns(controller))
+				throw new InvalidOperationException("This fighter has no runtime animation controller.");
+			var clips = new List<KeyValuePair<AnimationClip, AnimationClip>>(controller.overridesCount);
+			controller.GetOverrides(clips);
+			var slot = clips.Find(p => p.Key && p.Key.name.EndsWith("_" + Action, StringComparison.Ordinal));
+			if (!slot.Key) throw new InvalidOperationException("No controller slot for " + Action + ".");
+			var signals = actor.Prefetched;
+			var original = signals[hash];
+			var next = new PrefetchedSignal("Base Layer." + Action, hash, animator.gameObject, Clip, null, null);
+			controller[slot.Key] = Clip;
+			signals[hash] = next;
+			restore = () =>
+			{
+				if (controller) controller[slot.Key] = slot.Value;
+				signals[hash] = original;
+			};
+		}
+
+		internal void Restore()
+		{
+			restore?.Invoke();
+			restore = null;
 		}
 
 		internal bool Pair(Character attacker, Phase phase)
@@ -161,12 +190,21 @@ namespace Combat
 		internal void AppendPose(Character actor)
 		{
 			if (Exchange && !Victory) return;
+			bool running = hash == Hash.RunStart || hash == Hash.RunLoop;
 			actor.FSM.Add(new ActionInvoke(() =>
 			{
-				if (hash == Hash.Idle) actor.SetAnimatorParameter(Hash.Dying, Action == "IdleDying" ? 1f : 0f);
-				actor.PlayInstant(hash);
+				// Re-entering the idle blend tree runs OnStateExit and resets the
+				// dying parameter. Use the normal blend controls for both idle slots.
+				if (hash != Hash.Idle) actor.PlayInstant(hash);
+				else if (Action == "IdleDying") actor.PlayDyingInstant();
+				else actor.PlayIdleNormalInstant();
+				// CharacterMove normally holds this flag while a unit runs. Without it
+				// the controller blends back to idle on the first frame of RunLoop.
+				if (running) actor.SetAnimatorParameter(Hash.IsRunning, true);
 			}));
-			actor.FSM.Add(new ActionWaitTime(actor, Mathf.Max(Clip.length, 0.5f)));
+			actor.FSM.Add(new ActionWaitTime(actor, Clip.length));
+			if (running)
+				actor.FSM.Add(new ActionInvoke(() => actor.SetAnimatorParameter(Hash.IsRunning, false)));
 		}
 	}
 }

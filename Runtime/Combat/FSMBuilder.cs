@@ -203,7 +203,7 @@ namespace Combat
 			UniRx.ObservableExtensions.Subscribe<Phase>(CombatWorld.Instance.Observable.OnPhaseAdvanced, delegate (Phase phase)
 			{
 				// Finish the already scheduled exchanges before running the viewer's queued action.
-				if (CombatViewer.Instance != null && CombatViewer.Instance.QueuedActions > 0) return;
+				if (record.Preview != null || (CombatViewer.Instance != null && CombatViewer.Instance.QueuedActions > 0)) return;
 				int attackSide = chrs[1].Config.GetAttackSideByDice();
 				Character character = chrs[attackSide];
 				Phase attackPhase = character.Config.MakePhaseD();

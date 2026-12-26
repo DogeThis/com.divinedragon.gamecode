@@ -423,6 +423,22 @@ namespace Combat
 
 		internal ViewerAction Preview { get; private set; }
 
+		// Recycle this record once both FSMs have finished. A single phase also
+		// bounds memory while a sequence is on repeat.
+		internal void SetPreview(ViewerAction action)
+		{
+			var phase = action.Prepare(GameStatus);
+			Preview = action;
+			IsEnemyAttack = action.AttackSide == Side.Enemy;
+			finishStyle = default;
+			CombatStyle = default;
+			PhaseArray.Clear();
+			PhaseArray.Add(phase);
+			PhaseArray.MarkFirstAndLastAttack();
+			PhaseArray.PostProcess(CombatStyle, GameStatus, GameStatusChainAtk, GameStatusDragonize);
+			CombatStyle |= CombatStyleFuncs.MakeStyle2nd(this);
+		}
+
 		public void ImportFromViewer(CombatViewer viewer)
 		{
 			PhaseArray.Clear();
@@ -571,15 +587,13 @@ namespace Combat
 				PassiveSkills.PushSkill(skillData, side, toSide, 0, 0);
 			}
 
-			Preview = viewer.ActiveAction;
-			if (Preview != null)
+			if (viewer.ActiveAction != null)
 			{
-				// Build just this exchange. No edits to the scene, the assigned set or the scripted phases.
-				IsEnemyAttack = Preview.AttackSide == 1;
-				makechr(0, Preview.SlotFor(0), 0, EngageStyle.None);
-				makechr(1, Preview.SlotFor(1), 0, EngageStyle.None);
-				PhaseArray.Add(Preview.Prepare(GameStatus));
-				PostProcess();
+				makechr(0, viewer.ActiveAction.SlotFor(0), 0, EngageStyle.None);
+				makechr(1, viewer.ActiveAction.SlotFor(1), 0, EngageStyle.None);
+				SetPreview(viewer.ActiveAction);
+				Location = BaseCombatLocation.CreateLocator(this);
+				Location.Calculate(null);
 				return;
 			}
 
