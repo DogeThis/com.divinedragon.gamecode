@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Combat
 {
-	/// <summary>A replacement for the last animation set on one fighter. A null source restores the game stack.</summary>
+	/// <summary>Resolved action bindings for one weapon and mode on a fighter.</summary>
 	public sealed class ViewerAnimSet
 	{
 		public struct Binding
@@ -14,8 +14,7 @@ namespace Combat
 			public bool Clear;
 		}
 
-		public ViewerAnimSetSource Source;
-		public string Row => Source != null ? Source.Row : null;
+		public string Row;
 		public Binding[] Bindings = Array.Empty<Binding>();
 		// Magic and ranged can load a custom normal row before applying their own cells.
 		public ViewerAnimSet Normal;
