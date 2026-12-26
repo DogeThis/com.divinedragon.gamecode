@@ -464,8 +464,13 @@ namespace Combat
 				{
 					bool played = request.Playing && !timedOut;
 					request.Restore();
+					if (reuse)
+					{
+						stage.Idle();
+						// Let the last pose settle before the next loop moves both fighters.
+						if (played && Playback.WillLoop) yield return new WaitForSeconds(0.5f);
+					}
 					Playback.Finish(played);
-					if (reuse) stage.Idle();
 				}
 
 				// One looping sequence is one fight. Only signal completion when
