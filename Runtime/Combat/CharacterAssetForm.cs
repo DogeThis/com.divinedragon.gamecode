@@ -41,10 +41,10 @@ namespace Combat
 		// Empty slots keep a placeholder rig and a default animation. Presets use negative indices.
 		public bool HasViewerSelection => ViewerPersonIndex != 0 || ViewerJobIndex != 0 || ViewerWeaponIndex != 0;
 
-		public ViewerAnimSet ResolveViewerAnimations()
+		public ViewerAnimSet ResolveViewerAnimations(WeaponStyle? style = null)
 		{
 			if (!HasViewerSelection) return null;
-			return ViewerAnimationPreview ?? (ViewerAnimationDraft != null ? ViewerAnimationDraft.Resolve() : null);
+			return ViewerAnimationPreview ?? (ViewerAnimationDraft != null ? ViewerAnimationDraft.ResolveFor(this, style) : null);
 		}
 
 		public bool InitialInvisibility { get; private set; }

@@ -106,7 +106,13 @@ namespace App
 {yield break;}		}
 
 		private static readonly UnitEnum s_OnMapForce;
-		private static readonly UnitEnum s_UsedForce;
+		// The viewer initializes UnitPool during a fight. A later Alear lookup
+		// can enumerate the active forces even after returning to Edit Mode.
+		private static readonly UnitEnum s_UsedForce = new UnitEnum
+		{
+			m_Types = new[] { Force.Type.Player, Force.Type.Enemy, Force.Type.Ally, Force.Type.Absent,
+				Force.Type.Dead, Force.Type.Lost, Force.Type.Temporary }
+		};
 		private static readonly UnitEnum s_F1stForce;
 		private static readonly UnitEnum s_F2ndForce;
 		private static readonly UnitEnum s_F3rdForce;

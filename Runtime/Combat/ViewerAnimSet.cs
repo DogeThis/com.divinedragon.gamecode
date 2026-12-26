@@ -17,6 +17,9 @@ namespace Combat
 		public ViewerAnimSetSource Source;
 		public string Row => Source != null ? Source.Row : null;
 		public Binding[] Bindings = Array.Empty<Binding>();
+		// Magic and ranged can load a custom normal row before applying their own cells.
+		public ViewerAnimSet Normal;
+		internal ViewerAnimSet Find(string name) => Row == name ? this : Normal?.Row == name ? Normal : null;
 
 		// AssetTable selects whole entries. Each entry can then expand into
 		// both a normal row and a weapon-specific row. Keep the original

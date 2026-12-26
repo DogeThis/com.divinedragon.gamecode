@@ -7,5 +7,8 @@ namespace Combat
 	{
 		public abstract string Row { get; }
 		public abstract ViewerAnimSet Resolve();
+
+		// A row collection chooses its rows from this fighter, independently of the open editor tab.
+		public virtual ViewerAnimSet ResolveFor(CharacterAssetForm fighter, WeaponStyle? style = null) => Resolve();
 	}
 }

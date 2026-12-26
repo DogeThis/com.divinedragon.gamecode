@@ -571,13 +571,12 @@ namespace Combat
 
 		internal CharacterAnimset(List<string> animsetNames, WeaponStyle weaponStyle, ViewerAnimSet replacement)
 		{
-			string custom = replacement?.Row;
-			var names = InsertNML(animsetNames, weaponStyle.ToNML(), name => name == custom || HasRow(name));
+			var names = InsertNML(animsetNames, weaponStyle.ToNML(), name => replacement?.Find(name) != null || HasRow(name));
 			foreach (string name in names)
 			{
 				// Even a set with no bindings replaces the final entry. Its
 				// blanks inherit only from the rows we actually loaded before it.
-				ApplyRow(name, name == custom ? replacement : null);
+				ApplyRow(name, replacement?.Find(name));
 			}
 		}
 

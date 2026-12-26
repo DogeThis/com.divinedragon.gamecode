@@ -448,7 +448,7 @@ namespace Combat
 				}
 
 				var weaponStyle = assetForm.Appearance.CalcWeaponStyle(settings.MapDistance + 1);
-				var appearance = new CharacterAppearance(assetForm.Appearance, weaponStyle, assetForm.ResolveViewerAnimations());
+				var appearance = new CharacterAppearance(assetForm.Appearance, weaponStyle, assetForm.ResolveViewerAnimations(weaponStyle));
 				CharacterGameStatus status;
 				if (Side.IsChainAtk(side))
 				{
