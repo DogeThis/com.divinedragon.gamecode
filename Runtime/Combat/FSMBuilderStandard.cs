@@ -8,6 +8,28 @@ namespace Combat
 	{
 		private SyncToken[] chainSync;
 		private const float ChainAttackTime = 1f;
+
+		protected override void Build()
+		{
+			if (record.Preview == null)
+			{
+				base.Build();
+				return;
+			}
+
+			var preview = record.Preview;
+			preview.Preload(chrs);
+			FSMAdd_WaitForTransitionCamera(0.85f);
+			var actor = chrs[preview.ActorSide];
+			actor.FSM.Add(new ActionInvoke(() =>
+			{
+				var phase = record.CurrentPhase;
+				if (preview.Pair(chrs[phase.AttackSide], phase)) BuildStandardPhase(phase);
+				preview.AppendPose(actor);
+				FSMAdd_SyncEveryone();
+			}));
+		}
+
 		protected override void BuildEnd()
 		{
 			Character chr = anyone;

@@ -38,7 +38,9 @@ namespace Combat
 				RoughPos[i] = pos;
 				if (Side.IsMaster(i))
 				{
-					CharacterBuilder builder = t.GetComponent<CharacterBuilder>();
+					// A queued emblem uses the lead fighter's mark on the stage, but its own flight settings.
+					var slot = Record.Preview == null ? t : CombatViewer.Instance.transform.Find(Record.Preview.SlotFor(i));
+					CharacterBuilder builder = slot.GetComponent<CharacterBuilder>();
 					IsFlying[i] = builder.Appearance.IsFlying;
 					CanFly[i] = IsFlying[i] || App.AssetTable.PresetNames[builder.ViewerPresetIndex].StartsWith("エンゲージ");
 				}
