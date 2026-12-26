@@ -11,6 +11,7 @@ namespace Combat
 
 		private AnimatorOverrideController BodyDAOC;
 		private AnimatorOverrideController RideDAOC;
+		internal bool Owns(AnimatorOverrideController controller) => controller && controller == BodyDAOC;
 		private AnimAsset Attack1;
 		private AnimAsset Attack1R;
 		private AnimAsset Attack2;
@@ -582,14 +583,6 @@ namespace Combat
 
 		public void Override(string animsetName) => ApplyRow(animsetName, null);
 
-		// Only the preview record owns this instance. Its other action bindings stay intact.
-		internal void BindViewerClip(string action, UnityEngine.AnimationClip clip)
-		{
-			ApplyRow(null, new ViewerAnimSet {
-				Bindings = new[] { new ViewerAnimSet.Binding { Action = action, Clip = clip } }
-			});
-		}
-
 		private void ApplyRow(string animsetName, ViewerAnimSet animations)
 		{
 			// An empty row reuses the game's slot and hash mapping without a database entry.
@@ -597,7 +590,7 @@ namespace Combat
 			AnimSetDB row = animations == null ? App.StructData<AnimSetDB>.TryGet(animsetName) : new AnimSetDB();
 			if (row != null)
 			{
-				if (animations == null) setTitle = animsetName.Substring(0, animsetName.Length - 1);
+				setTitle = animsetName.Substring(0, animsetName.Length - 1);
 				applyCell(ref Attack1, "Attack1", row.Attack1, 0x12fbdca6);
 				applyCell(ref Attack2, "Attack2", row.Attack2, -0x740d72e4);
 				applyCell(ref Attack3, "Attack3", row.Attack3, -0x30a4276);

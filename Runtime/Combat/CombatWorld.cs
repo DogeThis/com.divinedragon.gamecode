@@ -220,6 +220,14 @@ namespace Combat
 			m_bRunning = true;
 		}
 
+		internal void ContinueViewerFight(ViewerAction action)
+		{
+			Record.SetPreview(action);
+			FSMBuilderStandard.AppendPreview();
+			CombatTime = 0f;
+			m_bRunning = true;
+		}
+
 		public void RegisterHitObserver()
 		{
 			IDisposable d = UniRx.ObservableExtensions.Subscribe<AnimationEvent>(Observable.OnHitPassed, delegate (AnimationEvent _)

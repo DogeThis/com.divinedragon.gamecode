@@ -57,11 +57,12 @@ namespace Combat
 
 		private static bool s_DatabaseLoaded;
 		private Coroutine m_Routine;
-		private readonly Queue<ViewerAction> m_Actions = new Queue<ViewerAction>();
-
-		internal ViewerAction ActiveAction { get; private set; }
-		internal int QueuedActions => m_Actions.Count;
-		internal ViewerAction NextAction => m_Actions.Count > 0 ? m_Actions.Peek() : null;
+		internal static bool AssistOpen { get; set; }
+		internal ViewerQueue Playback { get; } = new ViewerQueue();
+		internal ViewerAction ActiveAction => Playback.Current;
+		internal int QueuedActions => Playback.Pending.Count;
+		internal ViewerAction NextAction => Playback.Next;
+		internal bool PreloadViewerActions => AssistOpen || ActiveAction != null || (Settings && Settings.EternalCombat);
 
 		// Let the first scripted fight start before the queue can take over. Between
 		// previews, keep accepting clicks while the next world loads.
@@ -74,12 +75,12 @@ namespace Combat
 			if (action == null) throw new ArgumentNullException(nameof(action));
 			if (!CanQueue) throw new InvalidOperationException("Start a fight first.");
 
-			m_Actions.Enqueue(action);
+			Playback.Add(action);
 			// A completed non-repeating demo has no running coroutine left to drain the queue.
 			if (m_Routine == null) m_Routine = StartCoroutine(RunFights());
 		}
 
-		internal void ClearQueuedActions() => m_Actions.Clear();
+		internal void ClearQueuedActions() => Playback.Clear();
 
 		private void OnEnable()
 		{
@@ -129,7 +130,8 @@ namespace Combat
 			}
 
 			ClearQueuedActions();
-			ActiveAction = null;
+			ActiveAction?.Restore();
+			Playback.Finish(false);
 			if (m_Routine != null)
 			{
 				StopCoroutine(m_Routine);
@@ -263,19 +265,16 @@ namespace Combat
 		{
 			do
 			{
-				ActiveAction = m_Actions.Count == 0 ? null : m_Actions.Dequeue();
+				Playback.Begin();
 				yield return RunOnce();
+				Playback.Finish(false);
 				if (CurrentState == State.Failed)
 				{
 					ClearQueuedActions();
-					ActiveAction = null;
 					break;
 				}
-
-				if (ActiveAction == null && PlayAll) PlayAllIdx++;
-				ActiveAction = null;
 			}
-			while (m_Actions.Count > 0 || Settings.RepeatDemo || Settings.EternalCombat);
+			while (QueuedActions > 0 || Settings.RepeatDemo || Settings.EternalCombat);
 			m_Routine = null;
 		}
 
@@ -399,35 +398,75 @@ namespace Combat
 			}
 
 			BuildViewerUI(cameraManager);
-			SetState(State.Playing, "Playing");
-			// A work-in-progress clip can stop sending events mid-attack. Bound just this
-			// one preview in combat time so pausing or slowing playback remains safe.
-			float remaining = ActiveAction == null ? 0f : ActiveAction.Clip.length + 15f;
-			while (CombatWorld.IsRunning)
-			{
-				if (ActiveAction != null)
-				{
-					remaining -= Time.deltaTime * CombatWorld.Instance.Timespace.FinalTimeScale;
-					if (remaining <= 0f)
-					{
-						Debug.LogWarning("[CombatViewer] Preview timed out for " + ActiveAction.Action);
-						break;
-					}
-				}
-				yield return null;
-			}
+			yield return RunExchanges(CombatWorld.Instance);
 
-			SetState(State.Finished, "Finished");
-			if (m_Actions.Count == 0) yield return new WaitForSeconds(1f);
+			if (QueuedActions == 0) yield return new WaitForSeconds(1f);
 			Teardown();
-			// Never restart faster than every 3 seconds: a fight that ends at once would otherwise flicker in and out.
+			// Keep the original delay between demos, but never add a delay between queued clips.
 			float elapsed = Time.unscaledTime - startTime;
-			if (m_Actions.Count == 0 && elapsed < 3f)
-			{
+			if (QueuedActions == 0 && elapsed < 3f)
 				yield return new WaitForSecondsRealtime(3f - elapsed);
-			}
-
 			yield return null;
+		}
+
+		// A normal attack leaves a usable pair on stage. Keep both FSMs, the camera
+		// and controls alive. Only replace the phase after both fighters have settled.
+		private IEnumerator RunExchanges(CombatWorld world)
+		{
+			var stage = new ViewerStage(this, world);
+			while (true)
+			{
+				if (CurrentState != State.Playing) SetState(State.Playing, "Playing");
+				var request = ActiveAction;
+				bool timedOut = false;
+				float remaining = request != null && request.Clip ? request.Clip.length + 15f : 0f;
+				while (CombatWorld.IsRunning)
+				{
+					// A work-in-progress clip can stop sending events mid-attack.
+					// Count combat time so pausing or slowing playback remains safe.
+					if (request != null)
+					{
+						remaining -= Time.deltaTime * world.Timespace.FinalTimeScale;
+						if (remaining <= 0f)
+						{
+							Debug.LogWarning("[CombatViewer] Preview timed out for " + request.Action);
+							timedOut = true;
+							break;
+						}
+					}
+					yield return null;
+				}
+
+				if (request == null && PlayAll) PlayAllIdx++;
+				bool reuse = !timedOut && stage.Ready;
+				if (request != null)
+				{
+					bool played = request.Playing && !timedOut;
+					request.Restore();
+					Playback.Finish(played);
+					if (reuse) stage.Idle();
+				}
+
+				// One looping sequence is one fight. Only signal completion when
+				// the stage is about to close or there is nothing left to play.
+				if (!reuse) break;
+				if (NextAction == null) SetState(State.Finished, "Finished");
+				while (NextAction == null)
+				{
+					if (!AssistOpen || Settings.RepeatDemo || Settings.EternalCombat) yield break;
+					yield return null;
+				}
+				if (!stage.Matches(NextAction)) break;
+				Playback.Begin();
+				try { stage.Begin(ActiveAction); }
+				catch (Exception error)
+				{
+					Debug.LogWarning("[CombatViewer] Skipping " + ActiveAction.Action + ". " + error.Message);
+					Playback.Finish(false);
+					break;
+				}
+			}
+			SetState(State.Finished, "Finished");
 		}
 
 		/// <summary>
