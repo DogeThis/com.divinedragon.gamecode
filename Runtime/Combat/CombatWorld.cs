@@ -209,6 +209,8 @@ namespace Combat
 			Record.MakeDecorators();
 			FSMBuilder = FSMBuilder.CreateAndRun();
 			AdhocAssetLoader aaLoader = App.SingletonMonoBehaviour<AdhocAssetLoader>.Instance;
+			if (CombatViewer.Instance && CombatViewer.Instance.PreloadViewerActions)
+				ViewerSkills.Preload(aaLoader);
 			aaLoader.Preload();
 			LoadAnimset();
 			while (IsAnimSetLoading() || !aaLoader.IsReady())
@@ -223,6 +225,7 @@ namespace Combat
 		internal void ContinueViewerFight(ViewerAction action)
 		{
 			Record.SetPreview(action);
+			if (action.HasSkills) Record.MakeDecorators();
 			FSMBuilderStandard.AppendPreview();
 			CombatTime = 0f;
 			m_bRunning = true;

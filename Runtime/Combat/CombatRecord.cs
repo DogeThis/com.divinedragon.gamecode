@@ -436,6 +436,8 @@ namespace Combat
 			PhaseArray.Add(phase);
 			PhaseArray.MarkFirstAndLastAttack();
 			PhaseArray.PostProcess(CombatStyle, GameStatus, GameStatusChainAtk, GameStatusDragonize);
+			if (action.Exchange && phase.AttackHash == 0)
+				throw new System.InvalidOperationException(action.SlotFor(action.AttackSide) + " has no available normal attacks.");
 			CombatStyle |= CombatStyleFuncs.MakeStyle2nd(this);
 		}
 
@@ -587,7 +589,8 @@ namespace Combat
 				PassiveSkills.PushSkill(skillData, side, toSide, 0, 0);
 			}
 
-			if (viewer.ActiveAction != null)
+			var row = viewer.ActiveAction;
+			if (row != null && !row.RequiresScript)
 			{
 				makechr(0, viewer.ActiveAction.SlotFor(0), 0, EngageStyle.None);
 				makechr(1, viewer.ActiveAction.SlotFor(1), 0, EngageStyle.None);
@@ -597,9 +600,22 @@ namespace Combat
 				return;
 			}
 
+			// Engage choreography and chains need their own cast, camera and
+			// phase builder. Feed only this exchange to the game's script path.
+			var phases = row == null ? settings.ViewerPhaseArray :
+				new System.Collections.Generic.List<CombatViewerSettings.ViewerPhase>(row.Script());
+			if (row != null && row.Chain)
+			{
+				int count = row.AttackSide == 0 ? settings.AttendancePChain : settings.AttendanceEChain;
+				if (count < 1 || count > GameStatusChainAtk.Length)
+					throw new System.InvalidOperationException("Set chain attendance for the attacker in Options.");
+				for (int n = 0; n < count; n++)
+					if (!viewer.transform.Find((row.AttackSide == 0 ? "PChain" : "EChain") + n))
+						throw new System.InvalidOperationException("Configure the chain fighters before playback.");
+			}
 			bool chainFound = false;
 			bool isPlayerFirst = false;
-			foreach (CombatViewerSettings.ViewerPhase viewerPhase in settings.ViewerPhaseArray)
+			foreach (CombatViewerSettings.ViewerPhase viewerPhase in phases)
 			{
 				if (CombatViewerExMethods.ActS2I.IsChainAttack(viewerPhase[0]))
 				{
@@ -620,7 +636,7 @@ namespace Combat
 
 			if (!chainFound)
 			{
-				isPlayerFirst = settings.EternalCombat || settings.ViewerPhaseArray.Count == 0 || settings.ViewerPhaseArray[0][0].Contains("Attack") || settings.ViewerPhaseArray[0][0] == "Special1";
+				isPlayerFirst = settings.EternalCombat || phases.Count == 0 || phases[0][0].Contains("Attack") || phases[0][0] == "Special1";
 			}
 
 			IsEnemyAttack = !isPlayerFirst;
@@ -688,7 +704,7 @@ namespace Combat
 
 			int chainSide = isPlayerFirst ? 4 : 5;
 			bool chainDone = false;
-			foreach (CombatViewerSettings.ViewerPhase viewerPhase in settings.ViewerPhaseArray)
+			foreach (CombatViewerSettings.ViewerPhase viewerPhase in phases)
 			{
 				if (viewerPhase.IsEnd)
 				{
@@ -763,7 +779,7 @@ namespace Combat
 					{
 						phase.kind = Phase.Kind.Attack;
 						phase.AttackSide = side;
-						phase.Skills = skillStack.CloneAndClearIfNotNull();
+						phase.Skills = row == null ? skillStack.CloneAndClearIfNotNull() : ViewerSkills.For(row);
 						if (action.StartsWith("Special"))
 						{
 							phase.detail |= Phase.Detail.EngageAttack;

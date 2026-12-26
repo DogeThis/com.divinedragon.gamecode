@@ -4,28 +4,22 @@ using UnityEngine;
 
 namespace Combat
 {
-	/// <summary>A single AnimSet Assist request. Capture the clip at click time, even if the user switches tabs or takes.</summary>
-	internal sealed class ViewerAction
+	// Playback state lives on a snapshot. Only the two stored cues and their
+	// arrangement (ViewerPlaylistRow) belong to a saved playlist.
+	internal sealed partial class ViewerAction
 	{
-		public string Slot { get; }
-		public string Action { get; }
-		public AnimationClip Clip { get; }
-		public string Take { get; }
-		public int ActorSide { get; }
-		public int AttackSide { get; }
-		public bool Exchange { get; private set; }
-		internal int PartnerOverride { get; private set; }
-		internal bool Finisher => Victory || RuntimeAnimUtil.IsDie(hash) || (!Receiving &&
-			(PartnerOverride == 0 ? hash == Hash.AttackT : RuntimeAnimUtil.IsDie(PartnerOverride)));
-		internal bool Solo => !NeedsAttack && !RuntimeAnimUtil.IsAttack(hash) && hash != Hash.Special1;
-		internal string PartnerAction => PartnerOverride != 0 ? Hash.ToName(PartnerOverride) :
+		private bool playAlone;
+		public bool Exchange { get => !Solo && !playAlone; private set => playAlone = !value; }
+		internal bool Finisher => Victory || RuntimeAnimUtil.IsDie(hash) || Cue(1 - AttackSide).Action == "Die*" ||
+			(!Receiving && (Partner.Automatic ? hash == Hash.AttackT : RuntimeAnimUtil.IsDie(PartnerOverride)));
+		internal bool Solo => !NeedsAttack && !Cue(actorSide).Attack;
+		internal string PartnerAction => !Partner.Automatic ? Partner.Action :
 			!Exchange ? "Idle" : hash == Hash.Repelled ? "Guard" :
 			Receiving ? "Attack" : Finisher ? "Defeat" : "Take hit";
-		internal bool Playing => restore != null;
+		internal bool Playing { get; private set; }
 		private System.Action restore;
 		private PrefetchedSignal original;
 
-		private readonly int hash;
 		private bool Victory => hash == Hash.Win || hash == Hash.WinLoop;
 		private bool Receiving => AttackSide != ActorSide;
 		private bool NeedsAttack => Receiving || Victory || hash == Hash.Repelled;
@@ -39,7 +33,7 @@ namespace Combat
 		};
 
 		// A pose has no partner action. Repelled and victory have fixed outcomes.
-		internal bool CanChoosePartner => Receiving || RuntimeAnimUtil.IsAttack(hash) || hash == Hash.Special1;
+		internal bool CanChoosePartner => Receiving || Cue(actorSide).Attack;
 		private int[] PartnerActions => Receiving ? Attacks : Reactions;
 		private static bool NeedsAvoid(int reaction) =>
 			RuntimeAnimUtil.IsEvasion(reaction) || RuntimeAnimUtil.IsParry(reaction);
@@ -48,14 +42,14 @@ namespace Combat
 		{
 			if (choice != 0 && (!CanChoosePartner || Array.IndexOf(PartnerActions, choice) < 0))
 				throw new ArgumentException("Choose a compatible partner action.");
-			PartnerOverride = choice;
+			Set(1 - actorSide, Partner.With(choice == 0 ? null : Hash.ToName(choice)));
 		}
 
 		// Called when opening the picker. Use the chosen take for the attack and
 		// the partner's normal clips, even if a different take is currently playing.
 		internal IEnumerable<int> PartnerChoices(CombatViewer viewer)
 		{
-			if (!CanChoosePartner || !Clip) yield break;
+			if (!CanChoosePartner) yield break;
 			int side = Side.ToEnemy(ActorSide);
 			var set = viewer.Record?.GameStatus[side].Appearance?.AnimSet;
 			var world = CombatWorld.Instance;
@@ -65,7 +59,7 @@ namespace Combat
 			var current = viewer.ActiveAction;
 			// After a defeat there may be no live stage. An Emblem preview can
 			// also have a different lead in one of the two positions.
-			if (!partner || !attacker || partner.Prefetched == null || set == null ||
+			if (!Clip || !partner || !attacker || partner.Prefetched == null || set == null ||
 				(current?.SlotFor(side) ?? Side.ToName(side)) != SlotFor(side) ||
 				(current?.SlotFor(AttackSide) ?? Side.ToName(AttackSide)) != SlotFor(AttackSide))
 			{
@@ -84,7 +78,7 @@ namespace Combat
 			foreach (int choice in PartnerActions)
 			{
 				if (!set.Has(choice)) continue;
-				var other = current != null && current.Playing && current.ActorSide == side && current.hash == choice
+				var other = current != null && current.Playing && current.Clip && current.ActorSide == side && current.hash == choice
 					? current.original : partner.Prefetched[choice];
 				if (other == null || other.isInternalNull || !other.Clip) continue;
 				if (CanConnect(Receiving ? other : signal, attacker.Magic, attacker.Throwing,
@@ -98,60 +92,49 @@ namespace Combat
 		{
 			if (!CanPlay(clip))
 				throw new ArgumentException("Choose a playable animation clip.");
-			switch (slot)
-			{
-				case "Player": case "PGrandew": ActorSide = 0; break;
-				case "Enemy": case "EGrandew": ActorSide = 1; break;
-				default: throw new ArgumentException("Choose a Combat Viewer fighter.");
-			}
-
-			Slot = slot;
-			Action = action;
-			Clip = clip;
-			Take = take;
-			// Both idle clips share a blend tree. The game's HoveringLoop state has a trailing space.
-			switch (action)
-			{
-				case "IdleNormal": case "IdleDying": hash = Hash.Idle; break;
-				case "HoveringLoop": hash = Hash.HoveringLoop; break;
-				default:
-					hash = Hash.ToHash(action);
-					if (hash == Hash.Idle || Hash.ToName(hash) != action)
-						throw new ArgumentException("Unknown animation action " + action);
-					break;
-			}
-
-			bool receiving = RuntimeAnimUtil.IsDamage(hash) || RuntimeAnimUtil.IsDie(hash) ||
-				RuntimeAnimUtil.IsEvasion(hash) || RuntimeAnimUtil.IsGuard(hash) || RuntimeAnimUtil.IsParry(hash);
-			AttackSide = receiving ? Side.ToEnemy(ActorSide) : ActorSide;
+			if (slot != "Player" && slot != "PGrandew" && slot != "Enemy" && slot != "EGrandew")
+				throw new ArgumentException("Choose a Combat Viewer fighter.");
+			if (string.IsNullOrEmpty(action) || (action != "IdleNormal" && action != "IdleDying" &&
+				action != "HoveringLoop" && (action == "Idle" || Hash.ToName(Hash.ToHash(action)) != action)))
+				throw new ArgumentException("Unknown animation action " + action);
+			actorSide = slot == "Player" || slot == "PGrandew" ? 0 : 1;
+			Set(actorSide, new ViewerCue().With(action, clip, take, slot.EndsWith("Grandew", StringComparison.Ordinal)));
 			Exchange = !Solo;
 		}
 
 		// The playlist holds unbound templates. Only a playback snapshot touches
 		// the live controller, so edits to a playing row apply on the next pass.
-		internal ViewerAction Snapshot() => (ViewerAction)MemberwiseClone();
-
-		internal string SlotFor(int side) => side == ActorSide ? Slot : Side.ToName(side);
+		internal ViewerAction Snapshot() => new ViewerAction
+		{
+			player = player, enemy = enemy, actorSide = actorSide, chain = chain
+		};
 
 		internal Phase Prepare(CharacterGameStatus[] fighters)
 		{
-			if (!CanPlay(Clip)) throw new InvalidOperationException("The queued clip is no longer available.");
+			string issue = Issue();
+			if (issue != null) throw new InvalidOperationException(issue);
 			if (fighters[0].Appearance?.AnimSet == null || fighters[1].Appearance?.AnimSet == null)
 				throw new InvalidOperationException("Choose both fighters in Combat Viewer.");
 			Exchange = !Solo;
 			var attacker = fighters[AttackSide].Appearance.AnimSet;
 			var defender = fighters[Side.ToEnemy(AttackSide)].Appearance.AnimSet;
 			// Equipment or fighters can change between editing a row and starting it.
-			if (PartnerOverride != 0 && !(Receiving ? attacker : defender).Has(PartnerOverride))
+			if (!Partner.Pinned && PartnerOverride != 0 && !(Receiving ? attacker : defender).Has(PartnerOverride))
 				throw new InvalidOperationException("The partner no longer has " + PartnerAction + ".");
+			if (!Cue(actorSide).Pinned && hash != 0 && !(Receiving ? defender : attacker).Has(hash))
+				throw new InvalidOperationException(Slot + " has no " + Action + ".");
 			int attack = Receiving ? PartnerOverride : hash;
 			int reaction = Receiving ? hash : PartnerOverride;
-			if (NeedsAttack && PartnerOverride == 0)
+			if (NeedsAttack && Partner.Automatic)
 			{
 				int preferred = Victory || RuntimeAnimUtil.IsDie(hash) ? Hash.AttackT :
 					hash == Hash.DamageHigh ? Hash.AttackC : 0;
 				attack = preferred != 0 && attacker.Has(preferred) ? preferred : attacker.SelectInOrder(Attacks);
-				if (attack == 0) Exchange = false;
+				if (attack == 0)
+				{
+					if (!Clip) throw new InvalidOperationException(SlotFor(AttackSide) + " has no available attacks.");
+					Exchange = false;
+				}
 			}
 			if (hash == Hash.Repelled)
 			{
@@ -162,8 +145,9 @@ namespace Combat
 			// Let PhaseArray pick the appropriate reaction to an attack. An explicit reaction
 			// bypasses that selection so the requested direction is never rolled again.
 			var hit = Phase.HitType.Hit;
-			if (RuntimeAnimUtil.IsEvasion(reaction)) hit = Phase.HitType.Miss;
-			else if (RuntimeAnimUtil.IsParry(reaction)) hit = Phase.HitType.Parry;
+			string response = Cue(1 - AttackSide).Action;
+			if (response == "Evasion*" || RuntimeAnimUtil.IsEvasion(reaction)) hit = Phase.HitType.Miss;
+			else if (response == "Parry*" || RuntimeAnimUtil.IsParry(reaction)) hit = Phase.HitType.Parry;
 			else if (reaction == Hash.Guard) hit = Phase.HitType.Guard;
 			else if (attack == Hash.AttackC) hit |= Phase.HitType.Critical;
 
@@ -184,6 +168,7 @@ namespace Combat
 				phase.Damage[side] = Finisher ? phase.HP[side] : 3;
 				phase.HP[side] -= phase.Damage[side];
 			}
+			if (Exchange) phase.Skills = ViewerSkills.For(this);
 			return phase;
 		}
 
@@ -191,25 +176,42 @@ namespace Combat
 		// holds timing and contact events, so it must change with the clip and be restored too.
 		internal void Bind(Character actor)
 		{
-			if (!CanPlay(Clip)) throw new InvalidOperationException("The queued clip is no longer available.");
+			try
+			{
+				if (Cue(actorSide).Pinned) BindClip(actor, Cue(actorSide));
+				if (Partner.Pinned) BindClip(actor.Enemy, Partner);
+				Playing = true;
+			}
+			catch
+			{
+				Restore();
+				throw;
+			}
+		}
+
+		private void BindClip(Character actor, ViewerCue cue)
+		{
+			if (!CanPlay(cue.Clip)) throw new InvalidOperationException("The queued clip is no longer available.");
 			var animator = actor.BodyAnimator;
 			var controller = animator.runtimeAnimatorController as AnimatorOverrideController;
 			if (!controller || !actor.Builder.Appearance.AnimSet.Owns(controller))
 				throw new InvalidOperationException("This fighter has no runtime animation controller.");
 			var clips = new List<KeyValuePair<AnimationClip, AnimationClip>>(controller.overridesCount);
 			controller.GetOverrides(clips);
-			var slot = clips.Find(p => p.Key && p.Key.name.EndsWith("_" + Action, StringComparison.Ordinal));
-			if (!slot.Key) throw new InvalidOperationException("No controller slot for " + Action + ".");
+			var slot = clips.Find(p => p.Key && p.Key.name.EndsWith("_" + cue.Action, StringComparison.Ordinal));
+			if (!slot.Key) throw new InvalidOperationException("No controller slot for " + cue.Action + ".");
 			var signals = actor.Prefetched;
-			original = signals[hash];
-			var next = new PrefetchedSignal("Base Layer." + Action, hash, animator.gameObject, Clip, null, null);
-			controller[slot.Key] = Clip;
-			signals[hash] = next;
-			restore = () =>
+			int key = cue.HashCode;
+			var previous = signals[key];
+			if (key == hash) original = previous;
+			var next = new PrefetchedSignal("Base Layer." + cue.Action, key, animator.gameObject, cue.Clip, null, null);
+			restore += () =>
 			{
 				if (controller) controller[slot.Key] = slot.Value;
-				signals[hash] = original;
+				signals[key] = previous;
 			};
+			controller[slot.Key] = cue.Clip;
+			signals[key] = next;
 		}
 
 		internal void Restore()
@@ -217,6 +219,7 @@ namespace Combat
 			restore?.Invoke();
 			restore = null;
 			original = null;
+			Playing = false;
 		}
 
 		internal bool Pair(Character attacker, Phase phase)
@@ -225,12 +228,12 @@ namespace Combat
 			bool CanAttack(int candidate)
 			{
 				var signal = attacker.Prefetched[candidate];
-				if (hash == Hash.Repelled && signal.WeaponStyle != WeaponStyle.Hit) return false;
+				if (hash == Hash.Repelled && (signal == null || signal.WeaponStyle != WeaponStyle.Hit)) return false;
 				return CanConnect(signal, attacker.Magic, attacker.Throwing, NeedsAvoid(phase.DamageHash));
 			}
 
 			if (CanAttack(phase.AttackHash)) return true;
-			if (NeedsAttack && PartnerOverride == 0)
+			if (NeedsAttack && Partner.Automatic)
 			{
 				foreach (int candidate in Attacks)
 				{
@@ -259,7 +262,7 @@ namespace Combat
 		// Poses, transitions and loops occupy one turn. A victory pose follows the winning blow.
 		internal void AppendPose(Character actor)
 		{
-			if (Exchange && !Victory) return;
+			if (!Clip || (Exchange && !Victory)) return;
 			bool running = hash == Hash.RunStart || hash == Hash.RunLoop;
 			actor.FSM.Add(new ActionInvoke(() =>
 			{

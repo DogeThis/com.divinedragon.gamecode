@@ -58,14 +58,18 @@ namespace Combat
 		private static bool s_DatabaseLoaded;
 		private Coroutine m_Routine;
 		internal static bool AssistOpen { get; set; }
+		// The editor supplies a working copy before Start. Projects without a
+		// playlist continue to use the original settings and demo options.
+		internal static Func<CombatViewer, bool> PreparePlaylist;
+		internal bool UsingPlaylist { get; private set; }
+		internal bool KeepStage => AssistOpen || UsingPlaylist;
 		internal ViewerQueue Playback { get; } = new ViewerQueue();
 		internal ViewerAction ActiveAction => Playback.Current;
 		internal int QueuedActions => Playback.Remaining;
 		internal ViewerAction NextAction => Playback.Next;
-		internal bool PreloadViewerActions => AssistOpen || ActiveAction != null || (Settings && Settings.EternalCombat);
+		internal bool PreloadViewerActions => KeepStage || ActiveAction != null || (Settings && Settings.EternalCombat);
 
-		// Let the first scripted fight start before the queue can take over. Between
-		// previews, keep accepting clicks while the next world loads.
+		// Between exchanges keep accepting clicks while the next world loads.
 		internal bool CanQueue => Application.isPlaying && Instance == this && isActiveAndEnabled &&
 			(CurrentState == State.Playing || CurrentState == State.Finished ||
 			 (CurrentState == State.Loading && ActiveAction != null));
@@ -75,6 +79,7 @@ namespace Combat
 			if (action == null) throw new ArgumentNullException(nameof(action));
 			if (!CanQueue) throw new InvalidOperationException("Start a fight first.");
 
+			UsePlaylist();
 			Playback.Add(action);
 			EnsurePlayback();
 		}
@@ -86,7 +91,14 @@ namespace Combat
 			EnsurePlayback();
 		}
 
-		private void EnsurePlayback()
+		internal void UsePlaylist()
+		{
+			UsingPlaylist = true;
+			// Settings is the runtime clone, never the settings asset.
+			Settings.EternalCombat = Settings.RepeatDemo = false;
+		}
+
+		internal void EnsurePlayback()
 		{
 			// A completed non-repeating demo has no running coroutine left to drain the queue.
 			if (m_Routine == null) m_Routine = StartCoroutine(ResumeQueue());
@@ -101,8 +113,6 @@ namespace Combat
 			else m_Routine = null;
 		}
 
-		internal void ClearQueuedActions() => Playback.Clear();
-
 		private void OnEnable()
 		{
 			Instance = this;
@@ -110,7 +120,8 @@ namespace Combat
 
 		private void OnDisable()
 		{
-			ClearQueuedActions();
+			ActiveAction?.Restore();
+			Playback.Rewind();
 			if (Instance == this)
 			{
 				Instance = null;
@@ -135,7 +146,8 @@ namespace Combat
 			}
 
 			// Without scripted phases the viewer runs the endless dice fight driven by the CharacterConfig sliders.
-			if (Settings.ViewerPhaseArray == null || Settings.ViewerPhaseArray.Count == 0)
+			if (PreparePlaylist?.Invoke(this) == true) UsePlaylist();
+			else if (Settings.ViewerPhaseArray == null || Settings.ViewerPhaseArray.Count == 0)
 			{
 				Settings.EternalCombat = true;
 			}
@@ -150,9 +162,8 @@ namespace Combat
 				return;
 			}
 
-			ClearQueuedActions();
 			ActiveAction?.Restore();
-			Playback.Finish(false);
+			Playback.Rewind();
 			if (m_Routine != null)
 			{
 				StopCoroutine(m_Routine);
@@ -279,6 +290,12 @@ namespace Combat
 				SharedCanvas.Instance.Show(true);
 			}
 
+			if (UsingPlaylist && NextAction == null)
+			{
+				SetState(State.Finished, "Ready");
+				m_Routine = null;
+				yield break;
+			}
 			yield return RunFights();
 		}
 
@@ -289,11 +306,7 @@ namespace Combat
 				Playback.Begin();
 				yield return RunOnce();
 				Playback.Finish(false);
-				if (CurrentState == State.Failed)
-				{
-					ClearQueuedActions();
-					break;
-				}
+				if (CurrentState == State.Failed) break;
 			}
 			while (QueuedActions > 0 || Settings.RepeatDemo || Settings.EternalCombat);
 			m_Routine = null;
@@ -378,6 +391,7 @@ namespace Combat
 					// A queued clip or its fighter may have been removed since the click.
 					Debug.LogWarning("[CombatViewer] Skipping " + ActiveAction.Action + ". " + e.Message);
 					Teardown();
+					Playback.Finish(false, e.Message);
 					SetState(State.Finished, "Preview skipped");
 					yield break;
 				}
@@ -440,7 +454,7 @@ namespace Combat
 				if (CurrentState != State.Playing) SetState(State.Playing, "Playing");
 				var request = ActiveAction;
 				bool timedOut = false;
-				float remaining = request != null && request.Clip ? request.Clip.length + 15f : 0f;
+				float remaining = request != null && request.Clip ? request.Clip.length + 15f : 30f;
 				while (CombatWorld.IsRunning)
 				{
 					// A work-in-progress clip can stop sending events mid-attack.
@@ -459,10 +473,10 @@ namespace Combat
 				}
 
 				if (request == null && PlayAll) PlayAllIdx++;
-				bool reuse = !timedOut && stage.Ready;
+				bool reuse = !timedOut && stage.Ready && request?.RequiresScript != true;
 				if (request != null)
 				{
-					bool played = request.Playing && !timedOut;
+					bool played = (request.Playing || request.RequiresScript) && !timedOut;
 					request.Restore();
 					if (reuse)
 					{
@@ -470,7 +484,7 @@ namespace Combat
 						// Let the last pose settle before the next loop moves both fighters.
 						if (played && Playback.WillLoop) yield return new WaitForSeconds(0.5f);
 					}
-					Playback.Finish(played);
+					Playback.Finish(played, timedOut ? request.Action + " timed out." : null);
 				}
 
 				// One looping sequence is one fight. Only signal completion when
@@ -479,16 +493,16 @@ namespace Combat
 				if (NextAction == null) SetState(State.Finished, "Finished");
 				while (NextAction == null)
 				{
-					if (!AssistOpen || Settings.RepeatDemo || Settings.EternalCombat) yield break;
+					if (!KeepStage || Settings.RepeatDemo || Settings.EternalCombat) yield break;
 					yield return null;
 				}
-				if (!stage.Matches(NextAction)) break;
+				if (NextAction.RequiresScript || !stage.Matches(NextAction)) break;
 				Playback.Begin();
 				try { stage.Begin(ActiveAction); }
 				catch (Exception error)
 				{
 					Debug.LogWarning("[CombatViewer] Skipping " + ActiveAction.Action + ". " + error.Message);
-					Playback.Finish(false);
+					Playback.Finish(false, error.Message);
 					break;
 				}
 			}

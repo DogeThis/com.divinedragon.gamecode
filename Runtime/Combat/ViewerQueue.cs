@@ -10,15 +10,30 @@ namespace Combat
 		private readonly List<ViewerAction> rows = new List<ViewerAction>();
 		private readonly HashSet<ViewerAction> started = new HashSet<ViewerAction>();
 		private bool nextStartsPass = true;
+		// A preview failure belongs to this pass, never to the authored sequence.
+		// Keep it editable, let the remaining rows play and stop before repeating.
+		private readonly Dictionary<ViewerAction, string> failures = new Dictionary<ViewerAction, string>();
+		public string Failure(ViewerAction row) => failures.TryGetValue(row, out var message) ? message : null;
 
 		public IReadOnlyList<ViewerAction> Rows => rows;
 		public ViewerAction PlayingRow { get; private set; }
 		public ViewerAction Current { get; private set; }
-		public bool Loop { get; set; }
+		private bool loop;
+		public bool Loop
+		{
+			get => loop;
+			set { if (loop != value) { loop = value; Changed(); } }
+		}
+		public event Action Edited;
+		private void Changed()
+		{
+			Version++;
+			Edited?.Invoke();
+		}
 		public bool StartsPass { get; private set; }
 		public int Version { get; private set; }
 		public int Remaining => rows.Count - started.Count;
-		public bool WillLoop => Loop && rows.Count > 0 && Remaining == 0;
+		public bool WillLoop => Loop && failures.Count == 0 && rows.Count > 0 && Remaining == 0;
 		public bool CanReplay => Current == null && rows.Count > 0 && Remaining == 0;
 		public bool HasPlayed(ViewerAction row) => row != PlayingRow && started.Contains(row);
 
@@ -37,20 +52,44 @@ namespace Combat
 		{
 			if (request == null) throw new ArgumentNullException(nameof(request));
 			rows.Add(request);
-			Version++;
+			Changed();
 		}
 
 		public void Remove(ViewerAction request)
 		{
 			if (!rows.Remove(request)) return;
 			started.Remove(request);
+			failures.Remove(request);
 			if (PlayingRow == request) PlayingRow = null;
-			Version++;
+			Changed();
 		}
 
 		public void SetPartner(ViewerAction request, int choice)
 		{
-			if (rows.Contains(request)) request.SetPartner(choice);
+			Edit(request, r => r.SetPartner(choice));
+		}
+
+		public void Edit(ViewerAction request, Action<ViewerAction> edit)
+		{
+			if (!rows.Contains(request)) return;
+			edit(request);
+			failures.Remove(request);
+			Changed();
+		}
+
+		public void SwapSides()
+		{
+			foreach (var row in rows) row.Swap();
+			failures.Clear();
+			Changed();
+		}
+
+		public void Duplicate(ViewerAction request)
+		{
+			int index = rows.IndexOf(request);
+			if (index < 0) return;
+			rows.Insert(index + 1, request.Snapshot());
+			Changed();
 		}
 
 		public void Move(ViewerAction request, ViewerAction destination)
@@ -60,22 +99,35 @@ namespace Combat
 			if (from < 0 || to < 0 || from == to) return;
 			rows.RemoveAt(from);
 			rows.Insert(to, request);
-			Version++;
+			Changed();
 		}
 
-		public void Clear()
+		public void Clear() => Replace(Array.Empty<ViewerAction>(), false);
+
+		public void Replace(IEnumerable<ViewerAction> source, bool repeat)
 		{
+			var copies = new List<ViewerAction>();
+			foreach (var item in source) copies.Add(item.Snapshot());
 			rows.Clear();
+			rows.AddRange(copies);
 			started.Clear();
+			failures.Clear();
 			PlayingRow = null;
-			Loop = false;
+			loop = repeat;
 			nextStartsPass = true;
-			Version++;
+			Changed();
 		}
 
 		public void Replay()
 		{
-			if (!CanReplay) return;
+			if (CanReplay) Rewind();
+		}
+
+		public void Rewind()
+		{
+			Current = PlayingRow = null;
+			if (failures.Count > 0) Version++;
+			failures.Clear();
 			started.Clear();
 			nextStartsPass = true;
 		}
@@ -91,10 +143,14 @@ namespace Combat
 			Current = PlayingRow.Snapshot();
 		}
 
-		public void Finish(bool played)
+		public void Finish(bool played, string error = null)
 		{
 			if (Current == null) return;
-			if (!played) Remove(PlayingRow);
+			if (!played && PlayingRow != null)
+			{
+				failures[PlayingRow] = error ?? ("Could not play " + Current.Action + ". Check both fighters and their clips.");
+				Version++;
+			}
 			Current = PlayingRow = null;
 			// Reordering or deleting a playing row can change its index and the
 			// contents of started. Only an exhausted playlist ends this pass.
