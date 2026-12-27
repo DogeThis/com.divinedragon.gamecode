@@ -6,7 +6,7 @@ namespace Combat
 	{
 		// Give generic callbacks an identity without executing them or
 		// depending on compiler-generated closure names in Clip History.
-		internal enum Purpose { Other, AnnounceTurn, EndChain, ResetCamera }
+		internal enum Purpose { Other, AnnounceTurn, EndChain, ResetCamera, FaceOpponent }
 		internal Purpose Role { get; set; }
 		private Action m_Func;
 		public override string Name

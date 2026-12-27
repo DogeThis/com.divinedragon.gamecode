@@ -22,7 +22,7 @@ namespace Combat
 			internal Kind Kind;
 			internal State State, Source;
 			internal int Side;
-			internal int Requested, Motion;
+			internal int Requested, Motion, ChainAttack;
 			internal float Distance, Near, Far;
 			internal Phase.HitType Hit;
 			internal StepReason Reason;
@@ -71,6 +71,7 @@ namespace Combat
 			internal void Reaction(State state, State attack, int requested, Phase phase, AnimationEvent signal)
 				=> trace.Pending.Add(new Fact { Side = side, State = state, Kind = Kind.Reaction,
 					Source = attack, Requested = requested, Motion = phase.DamageHash, Hit = phase.hitType,
+					ChainAttack = Side.IsChainAtk(phase.AttackSide) ? phase.AttackHash : 0,
 					Signal = signal?.functionName, Dummy = signal != null && signal.HitIsDummy() });
 
 			internal void Backstep(State state, StepReason reason, float squaredDistance = 0, bool played = false)

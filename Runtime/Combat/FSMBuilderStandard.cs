@@ -623,7 +623,7 @@ namespace Combat
 			attack.FSM.Add(new ActionInvoke(() =>
 			{
 				attack.transform.forward = defence.Pos2D - attack.Pos2D;
-			}));
+			}) { Role = ActionInvoke.Purpose.FaceOpponent });
 		}
 
 		private void BuildChainFSM(Phase phase, Character chain, int chainNum)
