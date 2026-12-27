@@ -230,7 +230,7 @@ namespace Combat
 
 		protected static ActionBase ActionWairForTransitionCamera(float rate)
 		{
-			return new ActionWaitFunc(null, (Character chr) => cam.TransitionProgress < rate);
+			return new ActionWaitFunc(null, (Character chr) => cam.TransitionProgress < rate) { CameraThreshold = rate };
 		}
 
 		protected static void FSMAdd_SyncEveryone(bool includeGrandew = false)

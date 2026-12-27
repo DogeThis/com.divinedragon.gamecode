@@ -6,6 +6,9 @@ namespace Combat
 	{
 		public int Hash { get; private set; }
 		public bool HasProjectClip { get; private set; }
+#if UNITY_EDITOR
+		internal (string Row, string Cell) Source;
+#endif
 
 		public AnimAsset()
 		{

@@ -5,6 +5,7 @@ namespace Combat
 {
 	public class FSM : IDisposable
 	{
+		internal ViewerTrace.Lane Trace;
 		public LinkedList<State> StateList;
 		public State CurrentState
 		{
@@ -58,6 +59,7 @@ namespace Combat
 
 				if (state.progress == StateProgress.End || state.progress == StateProgress.Skip)
 				{
+					Trace?.Record(ViewerTrace.Kind.Finish, state);
 					state.OnExit();
 					state.Dispose();
 					StateList.RemoveFirst();
@@ -66,6 +68,7 @@ namespace Combat
 
 				if (state.progress == StateProgress.Waiting)
 				{
+					Trace?.Record(ViewerTrace.Kind.Enter, state);
 					state.OnEnter();
 					if (state.progress != StateProgress.Skip)
 					{
@@ -73,6 +76,7 @@ namespace Combat
 						return;
 					}
 
+					Trace?.Record(ViewerTrace.Kind.Finish, state);
 					State current = StateList.First.Value;
 					if (current != null)
 					{
@@ -93,6 +97,7 @@ namespace Combat
 					return;
 				}
 
+				Trace?.Record(ViewerTrace.Kind.Finish, state);
 				state.OnExit();
 				state.Dispose();
 				StateList.RemoveFirst();
@@ -113,10 +118,12 @@ namespace Combat
 				State current = first.Value;
 				if (!current.AbortByInterrupt)
 				{
+					Trace?.Record(ViewerTrace.Kind.Interrupt, current);
 					current.progress = StateProgress.Waiting;
 				}
 				else
 				{
+					Trace?.Record(ViewerTrace.Kind.Remove, current);
 					current.OnExit();
 					current.Dispose();
 					StateList.RemoveFirst();
@@ -124,6 +131,7 @@ namespace Combat
 			}
 
 			StateList.AddFirst(state);
+			Trace?.Record(ViewerTrace.Kind.Queued, state);
 		}
 
 		public void Clear()

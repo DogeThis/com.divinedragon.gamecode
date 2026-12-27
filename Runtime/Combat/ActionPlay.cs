@@ -3,6 +3,7 @@ namespace Combat
 	internal sealed class ActionPlay : ActionBase
 	{
 		private int m_Hash;
+		internal int Motion => m_Hash;
 		private bool m_WaitIdle;
 		private float m_StartTime;
 		public override string Name

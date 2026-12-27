@@ -179,6 +179,7 @@ namespace Combat
 								farRange = Mathf.Min(farRange, 10f);
 							}
 
+							CP.FSM.Trace?.Range(this, distance, nearRange, farRange);
 							if (!(distance <= farRange && nearRange <= distance))
 							{
 								if (!(distance < nearRange))
@@ -216,6 +217,7 @@ namespace Combat
 										{
 											CP.Turn.TurnToEnemy();
 											CP.Move.RunTo(CP.Enemy.Pos2D, fromMaxSpeed);
+											CP.FSM.Trace?.Record(ViewerTrace.Kind.Run, this);
 											float arriveTime = CP.Move.CalcTimeToArrive(runDistance, fromMaxSpeed);
 											m_WorldArrivalTime = arriveTime + CombatTimespace.Time;
 											m_FarAttackRangeSq = target * target;
@@ -232,6 +234,7 @@ namespace Combat
 								else if (!RuntimeAnimUtil.IsEvasion(CP.Enemy.PlayingHash))
 								{
 									float playTime = CP.Play(0x7a0e730a, 0, -1f, -1f);
+									CP.FSM.Trace?.Record(ViewerTrace.Kind.Retreat, this, Hash.EvasionB);
 									float cancel = CP.PlayingStore.BackwardCancel(CP.Config.BackwardCancelRatio);
 									float span = CP.Timespace.CalcTimespanInRealtime(playTime, cancel);
 									m_WorldArrivalTime = span + CombatTimespace.Time;
@@ -399,6 +402,7 @@ namespace Combat
 				}
 			}
 
+			CP.FSM.Trace?.Record(ViewerTrace.Kind.Strike, this, hash, m_Phase.AttackHash);
 			float playTime = CP.Play(hash, (PlayFlags)0, -1f, startTime);
 			if (!m_Phase.hitType.Any(Phase.HitType.Miss | Phase.HitType.Parry))
 			{
@@ -483,7 +487,7 @@ namespace Combat
 				{
 					UnityEngine.AnimationEvent ev = chr.PlayingEvent;
 					Character attacked = CP.Enemy;
-					attacked.FSM.AddFirst(new ActionDamage(CP, attacked, m_Phase, ev));
+					attacked.FSM.AddFirst(new ActionDamage(CP, attacked, m_Phase, ev, this));
 				}
 			}).AddTo(m_ActionDisposer);
 			CP.Signal.Subject命中.Subscribe(chr =>
@@ -707,7 +711,7 @@ namespace Combat
 			if (enemy)
 			{
 				Phase phase = target.Phase;
-				damage = new ActionDamage(target, enemy, phase, ev);
+				damage = new ActionDamage(target, enemy, phase, ev, this);
 				enemy.FSM.AddFirst(damage);
 				target = enemy;
 			}
@@ -930,6 +934,7 @@ namespace Combat
 			var node = fsm.StateList.First.Next;
 			if (node.Value is ActionPostAttackBackstep)
 			{
+				fsm.Trace?.Record(ViewerTrace.Kind.Remove, node.Value);
 				fsm.StateList.Remove(node);
 			}
 		}
@@ -942,12 +947,14 @@ namespace Combat
 				return;
 			}
 
-			enemy.FSM.AddFirst(new ActionDamage(CP, enemy, m_Phase, ev));
+			var guard = new ActionDamage(CP, enemy, m_Phase, ev, this);
+			enemy.FSM.AddFirst(guard);
 			CP.Enemy.Effect.CreateGuard();
 			if (!ev.HitIsDummy() && CP.IsPhysicalAttacking && m_Phase.detail.NoneOf((Phase.Detail)0x10))
 			{
 				CombatWorld.Instance.Observable.OnHitstopEnd.FirstOrDefault().Subscribe(delegate (Unit _)
 				{
+					CP.FSM.Trace?.Record(ViewerTrace.Kind.Recoil, this, Hash.Repelled, source: guard);
 					CP.Play(0x790d6c2a, (PlayFlags)0, -1f, -1f);
 					CP.Signal.Subject手綱.OnNext(null);
 					Character grandew = CP.Grandew;

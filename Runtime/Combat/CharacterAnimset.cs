@@ -642,6 +642,9 @@ namespace Combat
 						{
 							aa ??= new AnimAsset();
 							aa.SetNameAndHash(binding.Clip.name, hash, binding.Clip);
+#if UNITY_EDITOR
+							aa.Source = (animsetName, null);
+#endif
 						}
 						break;
 					}
@@ -660,6 +663,9 @@ namespace Combat
 					}
 
 					aa.SetNameAndHash(complement(clipName, cellValue), hash);
+#if UNITY_EDITOR
+					aa.Source = (animsetName, cellValue);
+#endif
 				}
 				else
 				{
@@ -955,6 +961,30 @@ namespace Combat
 				WinLoopR = null;
 			}
 		}
+
+#if UNITY_EDITOR
+		internal bool OtherIdleUses(string action, AnimationClip clip) =>
+			(action == "IdleDying" ? IdleNormal : IdleDying)?.Asset == clip;
+
+		// Capture the last binding that actually supplied this body clip.
+		// A later blank keeps the binding. A clear discards the asset with it.
+		internal (string row, string action, string cell) SourceOf(int hash, AnimationClip observed)
+		{
+			if (!observed) return default;
+			string action = Hash.ToName(hash).Trim();
+			if (hash == Hash.Idle)
+			{
+				bool normal = IdleNormal?.Asset == observed;
+				bool dying = IdleDying?.Asset == observed;
+				if (normal == dying) return default;
+				action = normal ? "IdleNormal" : "IdleDying";
+			}
+			else if (hash == Hash.Engage1 && Engage1 == null) action = "Engage2";
+			var asset = FindAssetPair(action).Item1;
+			if (asset == null || asset.Asset != observed) return default;
+			return (asset.Source.Row, action, asset.Source.Cell);
+		}
+#endif
 
 		private (AnimAsset, AnimAsset) FindAssetPair(string keyword)
 		{

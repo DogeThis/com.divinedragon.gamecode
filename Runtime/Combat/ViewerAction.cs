@@ -8,6 +8,7 @@ namespace Combat
 	// arrangement (ViewerPlaylistRow) belong to a saved playlist.
 	internal sealed partial class ViewerAction
 	{
+		[NonSerialized] internal ViewerTrace Trace;
 		private bool playAlone;
 		public bool Exchange { get => !Solo && !playAlone; private set => playAlone = !value; }
 		internal bool Finisher => Victory || RuntimeAnimUtil.IsDie(hash) || Cue(1 - AttackSide).Action == "Die*" ||

@@ -141,6 +141,9 @@ namespace Combat
 			nextStartsPass = false;
 			started.Add(PlayingRow);
 			Current = PlayingRow.Snapshot();
+#if UNITY_EDITOR
+			Current.Trace = new ViewerTrace();
+#endif
 		}
 
 		public void Finish(bool played, string error = null)

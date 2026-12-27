@@ -34,32 +34,44 @@ namespace Combat
 			Phase currentPhase = record.CurrentPhase;
 			if (currentPhase != m_Phase)
 			{
+				CP.FSM.Trace?.Backstep(this, ViewerTrace.StepReason.PhaseChanged);
 				Exit();
 				return;
 			}
 
 			bool isDeadSomeone = currentPhase.IsDeadSomeone();
+			var reason = ViewerTrace.StepReason.Distance;
+			float spacing = 0f;
 			bool needFinish;
 			if (record.CombatStyle.NoneOf(CombatStyle.EngageAttack))
 			{
 				needFinish = false;
 				if (!m_Phase.hitType.NoneOf(Phase.HitType.Parry) && m_Phase.Damager.WeaponStyle.IsHit())
 				{
+					reason = ViewerTrace.StepReason.Parry;
 					needFinish = true;
 				}
 
-				if (!needFinish && (m_Phase.IsComboToNext || !(CP.SqDistToEnemy2D < 16f)))
+				if (!needFinish && m_Phase.IsComboToNext)
 				{
+					reason = ViewerTrace.StepReason.Combo;
 					needFinish = true;
+				}
+				if (!needFinish)
+				{
+					spacing = CP.SqDistToEnemy2D;
+					needFinish = !(spacing < 16f);
 				}
 			}
 			else
 			{
+				reason = ViewerTrace.StepReason.Engage;
 				needFinish = true;
 			}
 
 			if (needFinish)
 			{
+				CP.FSM.Trace?.Backstep(this, reason, spacing);
 				if (!isDeadSomeone)
 				{
 					Exit();
@@ -85,6 +97,7 @@ namespace Combat
 				}
 			}
 
+			CP.FSM.Trace?.Backstep(this, needFinish ? ViewerTrace.StepReason.Finish : reason, spacing, true);
 			CP.Play(0x7a0e730a, (PlayFlags)0, -1f, -1f);
 			CP.Turn.TurnToEnemy();
 			CP.Observable.OnPostAttackBackstep.OnNext(CP);

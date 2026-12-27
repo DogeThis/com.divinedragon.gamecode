@@ -208,6 +208,7 @@ namespace Combat
 			Record.PreloadPassiveSkillsEffects();
 			Record.MakeDecorators();
 			FSMBuilder = FSMBuilder.CreateAndRun();
+			if (CombatViewer.Instance) CombatViewer.Instance.ActiveAction?.Trace?.Attach(Characters);
 			AdhocAssetLoader aaLoader = App.SingletonMonoBehaviour<AdhocAssetLoader>.Instance;
 			if (CombatViewer.Instance && CombatViewer.Instance.PreloadViewerActions)
 				ViewerSkills.Preload(aaLoader);
@@ -227,6 +228,7 @@ namespace Combat
 			Record.SetPreview(action);
 			if (action.HasSkills) Record.MakeDecorators();
 			FSMBuilderStandard.AppendPreview();
+			action.Trace?.Attach(Characters);
 			CombatTime = 0f;
 			m_bRunning = true;
 		}

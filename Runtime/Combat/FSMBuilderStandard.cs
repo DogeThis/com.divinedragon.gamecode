@@ -35,7 +35,10 @@ namespace Combat
 				}
 
 				var phase = record.CurrentPhase;
+				int requested = phase.AttackHash;
 				if (preview.Pair(chrs[phase.AttackSide], phase)) BuildStandardPhase(phase);
+				actor.FSM.Trace?.Record(ViewerTrace.Kind.Pair, actor.FSM.CurrentState,
+					preview.Exchange ? phase.AttackHash : 0, requested);
 				preview.AppendPose(actor);
 				if (preview.Exchange)
 				{
@@ -45,6 +48,7 @@ namespace Combat
 					attacker.FSM.Add(new ActionWaitFunc(attacker, c => !c.IsIdle || !c.Enemy.IsIdle));
 				}
 				FSMAdd_SyncEveryone();
+				preview.Trace?.Schedule(chrs);
 			}));
 		}
 
@@ -70,7 +74,7 @@ namespace Combat
 							attacker.SkipCombat();
 						}
 					}
-				}));
+				}) { Role = ActionInvoke.Purpose.EndChain });
 			}
 
 			int finishStyle = (int)CombatWorld.Instance.Record.FinishStyle;
@@ -144,7 +148,7 @@ namespace Combat
 
 				CameraManager camera = App.SingletonMonoBehaviour<CameraManager>.Instance;
 				camera?.UpdateSituation((CameraSituation)0x4000000, false);
-			}));
+			}) { Role = ActionInvoke.Purpose.ResetCamera });
 		}
 
 		private static void BuildEnd_PlayerKilled()
@@ -249,7 +253,7 @@ namespace Combat
 			chr.FSM.Add(new ActionInvoke(() =>
 			{
 				world.Observable.OnAttackRightChanged.OnNext(record.PhaseArray);
-			}));
+			}) { Role = ActionInvoke.Purpose.AnnounceTurn });
 			int chainNum = 0;
 			foreach (Phase phase in CombatWorld.Instance.Record.PhaseArray)
 			{

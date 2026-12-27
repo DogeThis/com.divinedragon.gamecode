@@ -24,7 +24,7 @@ namespace Combat
 			}
 		}
 
-		public ActionDamage(Character attacker, Character damager, Phase phase, AnimationEvent ev) : base(damager, phase)
+		public ActionDamage(Character attacker, Character damager, Phase phase, AnimationEvent ev, ActionAttack attack) : base(damager, phase)
 		{
 			m_Attacker = attacker;
 			m_Damager = damager;
@@ -114,6 +114,7 @@ namespace Combat
 				}
 			}
 
+			m_Damager.FSM.Trace?.Reaction(this, attack, damageHash, m_Phase, m_HitEv);
 			m_Damager.Play(m_Phase.DamageHash, 0, -1f, -1f);
 			DamageSound.Play(m_Attacker, m_Damager, m_Phase, m_HitEv);
 			m_Phase.DamageHash = damageHash;

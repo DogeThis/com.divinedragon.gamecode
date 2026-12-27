@@ -4,6 +4,7 @@ namespace Combat
 {
 	internal sealed class ActionWaitFunc : ActionBase
 	{
+		internal float? CameraThreshold { get; set; }
 		private Func<Character, bool> m_Func;
 		public override string Name
 		{
