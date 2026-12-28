@@ -17,15 +17,23 @@ namespace Combat
 				return;
 			}
 
-			FSMAdd_WaitForTransitionCamera(0.85f);
-			AppendPreview();
+			AppendPreview(true);
 		}
 
-		internal static void AppendPreview()
+		internal static void AppendPreview(bool opening)
 		{
 			var preview = record.Preview;
+			if (opening)
+			{
+				// The viewer starts with map physics disabled. Let its camera
+				// reach the combat layer before a strike can cut the transition.
+				FSMAdd_WaitForTransitionCamera(0.85f);
+				if (preview.Exchange && CombatViewer.Instance.ResumePlacement == null)
+					AppendStartAnim(record.CombatStyle.Any(CombatStyle.RunStart), world.Config.StartAnimeStartTime);
+			}
 			var actor = chrs[preview.ActorSide];
-			actor.FSM.Add(new ActionInvoke(() =>
+			var owner = preview.Exchange ? chrs[preview.AttackSide] : actor;
+			owner.FSM.Add(new ActionInvoke(() =>
 			{
 				try { preview.Bind(actor); }
 				catch (System.Exception error)
@@ -37,17 +45,21 @@ namespace Combat
 				var phase = record.CurrentPhase;
 				int requested = phase.AttackHash;
 				if (preview.Pair(chrs[phase.AttackSide], phase)) BuildStandardPhase(phase);
-				actor.FSM.Trace?.Record(ViewerTrace.Kind.Pair, actor.FSM.CurrentState,
+				owner.FSM.Trace?.Record(ViewerTrace.Kind.Pair, owner.FSM.CurrentState,
 					preview.Exchange ? phase.AttackHash : 0, requested);
 				preview.AppendPose(actor);
-				if (preview.Exchange)
+				// The game's standard phases share two queues. A counter can
+				// begin while the first attacker is still recovering.
+				preview.Continuous = CombatViewer.Instance.Playback.FollowUp != null;
+				if (preview.Exchange && !preview.Continuous)
 				{
 					// Wait on the attacker. The other fighter can still be idle when
 					// the phase starts, before the hit has scheduled its reaction.
 					var attacker = chrs[phase.AttackSide];
-					attacker.FSM.Add(new ActionWaitFunc(attacker, c => !c.IsIdle || !c.Enemy.IsIdle));
+					attacker.FSM.Add(new ActionWaitFunc(attacker, c =>
+						!c.IsIdle || !c.Enemy.IsIdle || preview.ChangingActiveSlot(chrs, true)));
 				}
-				FSMAdd_SyncEveryone();
+				if (!preview.Continuous) FSMAdd_SyncEveryone();
 				preview.Trace?.Schedule(chrs);
 			}));
 		}

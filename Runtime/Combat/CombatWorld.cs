@@ -223,13 +223,14 @@ namespace Combat
 			m_bRunning = true;
 		}
 
-		internal void ContinueViewerFight(ViewerAction action)
+		internal void ContinueViewerFight(ViewerAction action, bool first)
 		{
-			Record.SetPreview(action);
+			Record.SetPreview(action, first);
 			if (action.HasSkills) Record.MakeDecorators();
-			FSMBuilderStandard.AppendPreview();
-			action.Trace?.Attach(Characters);
-			CombatTime = 0f;
+			action.Trace?.Attach(Characters, true);
+			FSMBuilderStandard.AppendPreview(first);
+			action.Trace?.Schedule(Characters);
+			if (first) CombatTime = 0f;
 			m_bRunning = true;
 		}
 

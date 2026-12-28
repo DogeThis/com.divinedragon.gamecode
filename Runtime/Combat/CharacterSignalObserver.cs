@@ -85,10 +85,14 @@ namespace Combat
 					}
 
 					Character enemy = chr.Enemy;
-					if (enemy != null && enemy.IsIdle)
+					if (enemy != null)
 					{
-						int hash = chr.PlayingEvent == null ? 0x6c18e529 : Hash.ToHash(chr.PlayingEvent.stringParameter);
-						enemy.Play(hash, 0, -1f, -1f);
+						int hash = chr.PlayingEvent == null ? Hash.Ready : Hash.ToHash(chr.PlayingEvent.stringParameter);
+						bool available = enemy.IsIdle;
+						if (hash == Hash.Ready)
+							chr.FSM?.Trace?.Record(ViewerTrace.Kind.Ready, chr.FSM.CurrentState,
+								available ? Hash.Ready : 0, enemy.PlayingHash);
+						if (available) enemy.Play(hash, 0, -1f, -1f);
 					}
 				}).AddToWorldDisposer(go);
 			}

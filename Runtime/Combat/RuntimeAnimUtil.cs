@@ -47,7 +47,10 @@ namespace Combat
 				return false;
 			}
 
-			if (state.loop)
+			// On an override controller the idle clip can loop while the
+			// template state reports loop=false. It is already idle, not a
+			// second recovery window for the preceding attack or dodge.
+			if (state.loop || fullPathHash == Hash.Idle || fullPathHash == Hash.RelaxLoop)
 			{
 				return true;
 			}

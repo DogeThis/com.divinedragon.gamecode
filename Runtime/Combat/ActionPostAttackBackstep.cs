@@ -52,7 +52,8 @@ namespace Combat
 					needFinish = true;
 				}
 
-				if (!needFinish && m_Phase.IsComboToNext)
+				if (!needFinish && (m_Phase.IsComboToNext || (record.Preview?.Continuous == true &&
+					CombatViewer.Instance.Playback.FollowUp?.AttackSide == m_Phase.AttackSide)))
 				{
 					reason = ViewerTrace.StepReason.Combo;
 					needFinish = true;

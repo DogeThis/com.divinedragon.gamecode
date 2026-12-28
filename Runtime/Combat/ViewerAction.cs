@@ -18,7 +18,11 @@ namespace Combat
 			!Exchange ? "Idle" : hash == Hash.Repelled ? "Guard" :
 			Receiving ? "Attack" : Finisher ? "Defeat" : "Take hit";
 		internal bool Playing { get; private set; }
+		internal bool CanOverlap => Exchange && !Finisher && !HasSkills && !RequiresScript && restore == null &&
+			(AttackDetails & Phase.Detail.Break) == 0;
+		internal bool Continuous, HitPassed;
 		private System.Action restore;
+		private int changedSlots;
 		private PrefetchedSignal original;
 
 		private bool Victory => hash == Hash.Win || hash == Hash.WinLoop;
@@ -61,12 +65,13 @@ namespace Combat
 			// After a defeat there may be no live stage. An Emblem preview can
 			// also have a different lead in one of the two positions.
 			if (!Clip || !partner || !attacker || partner.Prefetched == null || set == null ||
+				viewer.Record.MapDistance != viewer.CombatRange ||
 				(current?.SlotFor(side) ?? Side.ToName(side)) != SlotFor(side) ||
 				(current?.SlotFor(AttackSide) ?? Side.ToName(AttackSide)) != SlotFor(AttackSide))
 			{
 				var slot = viewer.transform.Find(SlotFor(side))?.GetComponent<CharacterBuilder>();
 				if (slot?.Appearance?.AnimsetNames == null) yield break;
-				var style = slot.Appearance.CalcWeaponStyle(viewer.Settings.MapDistance + 1);
+				var style = slot.Appearance.CalcWeaponStyle(viewer.CombatRange);
 				var custom = slot.ResolveViewerAnimations(style);
 				var names = ViewerAnimSet.WithLastRow(slot.Appearance.AnimsetNames, custom?.Row);
 				using (var next = new CharacterAnimset(names, style, custom))
@@ -154,6 +159,7 @@ namespace Combat
 
 			var phase = new Phase {
 				kind = Phase.Kind.Attack, AttackSide = AttackSide,
+				detail = AttackDetails,
 				AttackHash = Exchange ? attack : Hash.Idle, DamageHash = Exchange ? reaction : Hash.Idle,
 				hitType = Exchange ? hit : Phase.HitType.Miss
 			};
@@ -205,6 +211,7 @@ namespace Combat
 			int key = cue.HashCode;
 			var previous = signals[key];
 			if (key == hash) original = previous;
+			if (slot.Value == cue.Clip && previous?.Clip == cue.Clip) return;
 			var next = new PrefetchedSignal("Base Layer." + cue.Action, key, animator.gameObject, cue.Clip, null, null);
 			restore += () =>
 			{
@@ -213,12 +220,35 @@ namespace Combat
 			};
 			controller[slot.Key] = cue.Clip;
 			signals[key] = next;
+			changedSlots |= 1 << actor.Side;
+		}
+
+		// IsIdle opens the cancel window before a clip stops contributing.
+		// Replacing the same controller slot there swaps the outgoing pose.
+		internal bool ChangingActiveSlot(Character[] actors, bool restoring)
+		{
+			if (restoring && changedSlots == 0) return false;
+			for (int side = 0; side < 2; side++)
+			{
+				var cue = Cue(side);
+				if (!cue.Pinned) continue;
+				var actor = actors[side];
+				int hash = cue.HashCode;
+				if (restoring ? (changedSlots & (1 << side)) == 0 : actor.Prefetched[hash]?.Clip == cue.Clip)
+					continue;
+				var animator = actor.BodyAnimator;
+				if (animator && animator.isActiveAndEnabled &&
+					(animator.GetCurrentAnimatorStateInfo(0).fullPathHash == hash ||
+					 animator.GetNextAnimatorStateInfo(0).fullPathHash == hash)) return true;
+			}
+			return false;
 		}
 
 		internal void Restore()
 		{
 			restore?.Invoke();
 			restore = null;
+			changedSlots = 0;
 			original = null;
 			Playing = false;
 		}
@@ -243,6 +273,9 @@ namespace Combat
 					return true;
 				}
 			}
+			// A pinned clip can still play on its own. A row with no such
+			// clip must report a failed pairing instead of silently succeeding.
+			if (!Clip) Playing = false;
 			Exchange = false;
 			return false;
 		}

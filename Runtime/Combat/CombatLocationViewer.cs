@@ -24,27 +24,39 @@ namespace Combat
 
 		protected override void SetRoughPos(int tryCount)
 		{
-			UnityEngine.Vector3 pos = default(UnityEngine.Vector3);
+			var viewer = CombatViewer.Instance;
 			for (int i = 0; i < 2; i++)
 			{
-				var t = CombatViewer.Instance.transform.Find(Side.ToName(i));
+				var t = viewer.transform.Find(Side.ToName(i));
 				if (t == null)
 				{
 					continue;
 				}
 
-				UnityEngine.Vector3 position = t.transform.position;
-				pos = position.ToXHZ();
-				RoughPos[i] = pos;
+				RoughPos[i] = viewer.ResumePlacement != null
+					? Record.GameStatus[i].WorldPos : (FXZ)t.position.ToXHZ();
 				if (Side.IsMaster(i))
 				{
 					// A queued emblem uses the lead fighter's mark on the stage, but its own flight settings.
-					var slot = Record.Preview == null ? t : CombatViewer.Instance.transform.Find(Record.Preview.SlotFor(i));
+					var slot = Record.Preview == null ? t : viewer.transform.Find(Record.Preview.SlotFor(i));
 					CharacterBuilder builder = slot.GetComponent<CharacterBuilder>();
 					IsFlying[i] = builder.Appearance.IsFlying;
 					CanFly[i] = IsFlying[i] || App.AssetTable.PresetNames[builder.ViewerPresetIndex].StartsWith("エンゲージ");
 				}
 			}
+			// Melee uses the viewer's run-in marks. A shooting fight starts
+			// one map cell per tile apart, capped as in CombatLocationShoot.
+			// Only do this at setup, never between attacks or after a dodge.
+			if (viewer.ActiveAction == null || viewer.ResumePlacement != null ||
+				!Record.CombatStyle.Any(CombatStyle.Shoot)) return;
+			FXZ center = (RoughPos[0] + RoughPos[1]) * 0.5f;
+			FXZ axis = RoughPos[1] - RoughPos[0];
+			if (axis.isZero) return;
+			float gap = App.Map.CellToWorld(UnityEngine.Mathf.Min(Record.MapDistance, 3)) - App.Map.CellToWorld(0);
+			FXZ half = axis.normalized * (gap * 0.5f);
+			if ((center - half).SampleHeight() < -80f || (center + half).SampleHeight() < -80f) return;
+			RoughPos[0] = Record.GameStatus[0].WorldPos = center - half;
+			RoughPos[1] = Record.GameStatus[1].WorldPos = center + half;
 		}
 
 		protected override void SetBattlePatern(int pattern)

@@ -116,9 +116,9 @@ namespace Combat
 			}
 		}
 
-		public void PostProcess(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, CharacterGameStatus[] gsDragonic)
+		public void PostProcess(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, CharacterGameStatus[] gsDragonic, int? nextViewerSide = null)
 		{
-			DecideAnimationHash(style, gameStatus, gsChainAtk);
+			DecideAnimationHash(style, gameStatus, gsChainAtk, nextViewerSide);
 			MarkUseAnims(gameStatus, gsChainAtk, gsDragonic);
 		}
 
@@ -145,7 +145,7 @@ namespace Combat
 			}
 		}
 
-		private void DecideAnimationHash(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk)
+		private void DecideAnimationHash(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, int? nextViewerSide)
 		{
 			CharacterAnimset[] animsets = new CharacterAnimset[4];
 			if (gameStatus[0].IsValid())
@@ -335,7 +335,10 @@ namespace Combat
 					{
 						int missHash;
 						Phase next = phase.Next;
-						if (next != null && next != Phase.Null && next.AttackSide != phase.AttackSide && animsets[defendSide].Has(0xdf942c7) && !style.Any(CombatStyle.LastBoss))
+						// In a live playlist the next row is still editable. Only
+						// its attacking side is needed to choose a counter parry.
+						int? following = next != null && next != Phase.Null ? next.AttackSide : nextViewerSide;
+						if (following.HasValue && following.Value != phase.AttackSide && animsets[defendSide].Has(0xdf942c7) && !style.Any(CombatStyle.LastBoss))
 						{
 							phase.hitType.Change(Phase.HitType.Miss, Phase.HitType.Parry);
 							missHash = animsets[defendSide].SelectRandom(0, new int[2] { 0xdf942c7, -0x809805c });

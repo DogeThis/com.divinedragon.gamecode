@@ -67,6 +67,11 @@ namespace Combat
 		internal ViewerAction ActiveAction => Playback.Current;
 		internal int QueuedActions => Playback.Remaining;
 		internal ViewerAction NextAction => Playback.Next;
+		// The original settings store a zero-based index. CombatRecord and
+		// CalcWeaponStyle both expect the actual distance in tiles.
+		internal int DefaultRange => Settings ? Mathf.Max(1, Settings.MapDistance + 1) : 1;
+		internal int CombatRange => Playback.CombatRange(DefaultRange);
+		internal ViewerStage.Placement ResumePlacement { get; private set; }
 		internal bool PreloadViewerActions => KeepStage || ActiveAction != null || (Settings && Settings.EternalCombat);
 
 		// Between exchanges keep accepting clicks while the next world loads.
@@ -303,7 +308,8 @@ namespace Combat
 		{
 			do
 			{
-				Playback.Begin();
+				Playback.Begin(DefaultRange);
+				if (Playback.StartsPass || ActiveAction == null) ResumePlacement = null;
 				yield return RunOnce();
 				Playback.Finish(false);
 				if (CurrentState == State.Failed) break;
@@ -445,22 +451,31 @@ namespace Combat
 		}
 
 		// A normal attack leaves a usable pair on stage. Keep both FSMs, the camera
-		// and controls alive. Only replace the phase after both fighters have settled.
+		// and controls alive. Let the next attacker take over on their turn.
 		private IEnumerator RunExchanges(CombatWorld world)
 		{
 			var stage = new ViewerStage(this, world);
+			ResumePlacement = null;
 			while (true)
 			{
 				if (CurrentState != State.Playing) SetState(State.Playing, "Playing");
 				var request = ActiveAction;
 				bool timedOut = false;
-				float remaining = request != null && request.Clip ? request.Clip.length + 15f : 30f;
-				while (CombatWorld.IsRunning)
+				float remaining = 30f;
+				bool bound = false;
+				while (stage.Waiting(request))
 				{
 					// A work-in-progress clip can stop sending events mid-attack.
 					// Count combat time so pausing or slowing playback remains safe.
 					if (request != null)
 					{
+						// Camera setup and the opening actions run before Bind. Their
+						// duration must not consume the selected clip's timeout.
+						if (!bound && request.Playing)
+						{
+							bound = true;
+							remaining = request.Clip ? request.Clip.length + 15f : 30f;
+						}
 						remaining -= Time.deltaTime * world.Timespace.FinalTimeScale;
 						if (remaining <= 0f)
 						{
@@ -478,26 +493,25 @@ namespace Combat
 				{
 					bool played = (request.Playing || request.RequiresScript) && !timedOut;
 					request.Restore();
-					if (reuse)
-					{
-						stage.Idle();
-						// Let the last pose settle before the next loop moves both fighters.
-						if (played && Playback.WillLoop) yield return new WaitForSeconds(0.5f);
-					}
+					if (reuse && (!request.Continuous || Playback.FollowUp == null))
+						stage.Settle(played && request.Exchange);
+					// Give an ending pose the same hold as the end of a loop.
+					if (played && (Playback.WillLoop || (stage.Ended && NextAction != null)))
+						yield return new WaitForSeconds(0.5f);
 					Playback.Finish(played, timedOut ? request.Action + " timed out." : null);
 				}
 
 				// One looping sequence is one fight. Only signal completion when
 				// the stage is about to close or there is nothing left to play.
-				if (!reuse) break;
+				if (!reuse && (timedOut || !stage.Ended)) break;
 				if (NextAction == null) SetState(State.Finished, "Finished");
 				while (NextAction == null)
 				{
 					if (!KeepStage || Settings.RepeatDemo || Settings.EternalCombat) yield break;
 					yield return null;
 				}
-				if (NextAction.RequiresScript || !stage.Matches(NextAction)) break;
-				Playback.Begin();
+				if (!reuse || NextAction.RequiresScript || !stage.Matches(NextAction)) break;
+				Playback.Begin(DefaultRange);
 				try { stage.Begin(ActiveAction); }
 				catch (Exception error)
 				{
@@ -506,6 +520,7 @@ namespace Combat
 					break;
 				}
 			}
+			ResumePlacement = stage.SavePositions(NextAction);
 			SetState(State.Finished, "Finished");
 		}
 

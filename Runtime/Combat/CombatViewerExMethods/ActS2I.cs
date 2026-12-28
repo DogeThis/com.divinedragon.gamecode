@@ -118,6 +118,18 @@ namespace Combat.CombatViewerExMethods
 			return s == "ChainAttack";
 		}
 
+		// Break, Smash and effectiveness are flags on a normal attack.
+		// Use the same flags for a scripted demo and a live playlist row.
+		internal static Phase.Detail AttackDetails(this string action)
+		{
+			Phase.Detail details = 0;
+			if (action == null) return details;
+			if (action.Contains("Break")) details |= Phase.Detail.Break;
+			if (action.Contains("Smash")) details |= Phase.Detail.Smash;
+			if (action.Contains("特攻")) details |= Phase.Detail.Efficacy;
+			return details;
+		}
+
 		public static bool IsAttack(this string s)
 		{
 			bool attack = s.Contains("Attack");

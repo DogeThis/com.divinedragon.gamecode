@@ -10,7 +10,7 @@ namespace Combat
 		internal enum Kind
 		{
 			Queued, Enter, Finish, Interrupt, Remove,
-			Pair, Range, Run, Retreat, Strike, Reaction, Recoil, Backstep
+			Pair, Range, Run, Retreat, Strike, Reaction, Recoil, Backstep, Ready
 		}
 
 		internal enum StepReason { Distance, Combo, Parry, Engage, Finish, PhaseChanged }
@@ -32,11 +32,26 @@ namespace Combat
 
 		internal readonly List<Fact> Pending = new List<Fact>();
 
-		internal void Attach(Character[] actors)
+		// A counter can start before the previous attack exits. Do not
+		// schedule the tail of that attack as a second strike in this row.
+		private HashSet<State> carried;
+
+		internal void Attach(Character[] actors, bool continuing = false)
 		{
 			for (int side = 0; side < 2; side++)
-				if (actors[side]) actors[side].FSM.Trace = new Lane(this, side);
-			Schedule(actors);
+			{
+				if (!actors[side]) continue;
+				var fsm = actors[side].FSM;
+				if (continuing && fsm.StateList.Count > 0)
+					(carried ??= new HashSet<State>()).UnionWith(fsm.StateList);
+				fsm.Trace = new Lane(this, side);
+			}
+			if (!continuing) Schedule(actors);
+		}
+
+		private void Add(Fact fact)
+		{
+			if (carried?.Contains(fact.State) != true) Pending.Add(fact);
 		}
 
 		// Standard fights append most of the queue inside the binding action.
@@ -61,21 +76,21 @@ namespace Combat
 			}
 
 			internal void Record(Kind kind, State state, int motion = 0, int requested = 0, State source = null)
-				=> trace.Pending.Add(new Fact { Side = side, State = state, Kind = kind,
+				=> trace.Add(new Fact { Side = side, State = state, Kind = kind,
 					Motion = motion, Requested = requested, Source = source });
 
 			internal void Range(State state, float distance, float near, float far)
-				=> trace.Pending.Add(new Fact { Side = side, State = state, Kind = Kind.Range,
+				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.Range,
 					Distance = distance, Near = near, Far = far });
 
 			internal void Reaction(State state, State attack, int requested, Phase phase, AnimationEvent signal)
-				=> trace.Pending.Add(new Fact { Side = side, State = state, Kind = Kind.Reaction,
+				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.Reaction,
 					Source = attack, Requested = requested, Motion = phase.DamageHash, Hit = phase.hitType,
 					ChainAttack = Side.IsChainAtk(phase.AttackSide) ? phase.AttackHash : 0,
 					Signal = signal?.functionName, Dummy = signal != null && signal.HitIsDummy() });
 
 			internal void Backstep(State state, StepReason reason, float squaredDistance = 0, bool played = false)
-				=> trace.Pending.Add(new Fact { Side = side, State = state, Kind = Kind.Backstep, Reason = reason,
+				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.Backstep, Reason = reason,
 					Distance = Mathf.Sqrt(squaredDistance), Motion = played ? Hash.EvasionB : 0 });
 		}
 	}

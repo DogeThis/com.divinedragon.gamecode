@@ -71,8 +71,11 @@ namespace Combat
 				return CanChoosePartner && !response.IsEvade() && !response.IsGuard() && !response.IsParry();
 			}
 		}
-		internal bool RequiresScript => chain || (!player.Pinned && !enemy.Pinned &&
-			(Cue(AttackSide).Action == "Special1" || (Cue(AttackSide).Action ?? "").Contains(" + ")));
+		internal bool RequiresScript => chain || (!player.Pinned && !enemy.Pinned && Cue(AttackSide).Action == "Special1");
+		internal bool HasBreak => (Cue(AttackSide).Action.AttackDetails() & Phase.Detail.Break) != 0;
+		// ActionDamage also runs for a dodge, guard or parry. Those reactions
+		// must not disarm the defender or start a Smash jump.
+		internal Phase.Detail AttackDetails => LandsHit ? Cue(AttackSide).Action.AttackDetails() : 0;
 
 		private void Set(int side, ViewerCue cue)
 		{

@@ -10,6 +10,16 @@ namespace Combat
 		private readonly List<ViewerAction> rows = new List<ViewerAction>();
 		private readonly HashSet<ViewerAction> started = new HashSet<ViewerAction>();
 		private bool nextStartsPass = true;
+		// Zero follows the viewer, including playlists saved before range was
+		// configurable. A live edit takes effect when the next pass starts.
+		private int range, passRange;
+		public int Range
+		{
+			get => range;
+			set { if (range != value) { range = value; Changed(); } }
+		}
+		internal int SelectedRange(int fallback) => range > 0 ? range : fallback;
+		internal int CombatRange(int fallback) => passRange > 0 ? passRange : SelectedRange(fallback);
 		// A preview failure belongs to this pass, never to the authored sequence.
 		// Keep it editable, let the remaining rows play and stop before repeating.
 		private readonly Dictionary<ViewerAction, string> failures = new Dictionary<ViewerAction, string>();
@@ -36,6 +46,29 @@ namespace Combat
 		public bool WillLoop => Loop && failures.Count == 0 && rows.Count > 0 && Remaining == 0;
 		public bool CanReplay => Current == null && rows.Count > 0 && Remaining == 0;
 		public bool HasPlayed(ViewerAction row) => row != PlayingRow && started.Contains(row);
+		// Look ahead without starting a row. Edits stay live until the actual
+		// turn change. Loading a new playlist is always a new fight.
+		internal ViewerAction NextExchange
+		{
+			get
+			{
+				if (nextStartsPass || Current == null || !Current.Exchange || Current.Finisher ||
+					(Current.AttackDetails & Phase.Detail.Break) != 0) return null;
+				var next = Next;
+				if (next == null || !next.Exchange || next.RequiresScript || Current.SlotFor(0) != next.SlotFor(0) ||
+					Current.SlotFor(1) != next.SlotFor(1)) return null;
+				return next;
+			}
+		}
+
+		internal ViewerAction FollowUp
+		{
+			get
+			{
+				var next = NextExchange;
+				return next != null && Current.CanOverlap && next.CanOverlap ? next : null;
+			}
+		}
 
 		public ViewerAction Next
 		{
@@ -104,7 +137,7 @@ namespace Combat
 
 		public void Clear() => Replace(Array.Empty<ViewerAction>(), false);
 
-		public void Replace(IEnumerable<ViewerAction> source, bool repeat)
+		public void Replace(IEnumerable<ViewerAction> source, bool repeat, int tiles = 0)
 		{
 			var copies = new List<ViewerAction>();
 			foreach (var item in source) copies.Add(item.Snapshot());
@@ -114,6 +147,8 @@ namespace Combat
 			failures.Clear();
 			PlayingRow = null;
 			loop = repeat;
+			range = tiles;
+			if (Current == null) passRange = 0;
 			nextStartsPass = true;
 			Changed();
 		}
@@ -129,15 +164,17 @@ namespace Combat
 			if (failures.Count > 0) Version++;
 			failures.Clear();
 			started.Clear();
+			passRange = 0;
 			nextStartsPass = true;
 		}
 
-		public void Begin()
+		public void Begin(int defaultRange = 1)
 		{
 			if (Current != null) throw new InvalidOperationException("An exchange is already playing.");
 			PlayingRow = Next;
 			if (PlayingRow == null) return;
 			StartsPass = nextStartsPass;
+			if (StartsPass) passRange = SelectedRange(defaultRange);
 			nextStartsPass = false;
 			started.Add(PlayingRow);
 			Current = PlayingRow.Snapshot();
@@ -157,7 +194,9 @@ namespace Combat
 			Current = PlayingRow = null;
 			// Reordering or deleting a playing row can change its index and the
 			// contents of started. Only an exhausted playlist ends this pass.
+			if (nextStartsPass) passRange = 0; // Replaced while the old row was playing.
 			if (Remaining != 0) return;
+			passRange = 0;
 			nextStartsPass = true;
 			if (WillLoop) started.Clear();
 		}

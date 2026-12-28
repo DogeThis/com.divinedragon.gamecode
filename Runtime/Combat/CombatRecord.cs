@@ -121,6 +121,7 @@ namespace Combat
 
 		public void UpdateAttackRight()
 		{
+			if (Preview != null) Preview.HitPassed = true;
 			PhaseArray.UpdateAttackRight();
 		}
 
@@ -423,19 +424,31 @@ namespace Combat
 
 		internal ViewerAction Preview { get; private set; }
 
-		// Recycle this record once both FSMs have finished. A single phase also
-		// bounds memory while a sequence is on repeat.
-		internal void SetPreview(ViewerAction action)
+		// A phase can hand off after contact while its recovery still plays.
+		// Outgoing actions retain their phase. Keep only the live turn here.
+		internal void SetPreview(ViewerAction action, bool first = true)
 		{
 			var phase = action.Prepare(GameStatus);
+			var previous = !first && Preview?.Exchange == true && action.Exchange ? PhaseArray.Current : null;
+			var next = CombatViewer.Instance?.Playback.NextExchange;
 			Preview = action;
 			IsEnemyAttack = action.AttackSide == Side.Enemy;
 			finishStyle = default;
 			CombatStyle = default;
 			PhaseArray.Clear();
 			PhaseArray.Add(phase);
+			// Keep one previous turn for the normal no-repeat and parry
+			// rules. Cut the older link so loops cannot retain every phase.
+			if (previous != null)
+			{
+				previous.MakePair(null);
+				phase.MakePair(previous);
+			}
 			PhaseArray.MarkFirstAndLastAttack();
-			PhaseArray.PostProcess(CombatStyle, GameStatus, GameStatusChainAtk, GameStatusDragonize);
+			// Only the opener can use RunStart to enter at full speed.
+			if (!first) phase.detail &= ~Phase.Detail.FirstAttack;
+			if (next != null) phase.detail &= ~Phase.Detail.LastAttack;
+			PhaseArray.PostProcess(CombatStyle, GameStatus, GameStatusChainAtk, GameStatusDragonize, next?.AttackSide);
 			if (action.Exchange && phase.AttackHash == 0)
 				throw new System.InvalidOperationException(action.SlotFor(action.AttackSide) + " has no available normal attacks.");
 			CombatStyle |= CombatStyleFuncs.MakeStyle2nd(this);
@@ -445,6 +458,7 @@ namespace Combat
 		{
 			PhaseArray.Clear();
 			CombatViewerSettings settings = viewer.Settings;
+			MapDistance = viewer.CombatRange;
 			bool isEngageAttack = false;
 			void makechr(int side, string objName, int chainId, EngageStyle engageStyle)
 			{
@@ -467,7 +481,7 @@ namespace Combat
 					return;
 				}
 
-				var weaponStyle = assetForm.Appearance.CalcWeaponStyle(settings.MapDistance + 1);
+				var weaponStyle = assetForm.Appearance.CalcWeaponStyle(MapDistance);
 				var appearance = new CharacterAppearance(assetForm.Appearance, weaponStyle, assetForm.ResolveViewerAnimations(weaponStyle));
 				CharacterGameStatus status;
 				if (Side.IsChainAtk(side))
@@ -480,10 +494,8 @@ namespace Combat
 				}
 
 				status.InitForViewer(side, appearance, engageStyle);
-				UnityEngine.Vector3 position = objTransform.position;
-				UnityEngine.Vector3 swapped = new UnityEngine.Vector3(position.x, position.y, position.z);
-				FXZ worldPos = FXZEx.ToXHZ(swapped);
-				status.WorldPos = worldPos;
+				status.WorldPos = Side.IsMaster(side) && viewer.ResumePlacement != null
+					? viewer.ResumePlacement.Last[side] : (FXZ)objTransform.position.ToXHZ();
 				if ((uint)side > 1u)
 				{
 					return;
@@ -594,7 +606,7 @@ namespace Combat
 			{
 				makechr(0, viewer.ActiveAction.SlotFor(0), 0, EngageStyle.None);
 				makechr(1, viewer.ActiveAction.SlotFor(1), 0, EngageStyle.None);
-				SetPreview(viewer.ActiveAction);
+				SetPreview(viewer.ActiveAction, viewer.ResumePlacement == null);
 				Location = BaseCombatLocation.CreateLocator(this);
 				Location.Calculate(null);
 				return;
@@ -786,20 +798,7 @@ namespace Combat
 							CombatStyle |= CombatStyle.EngageAttack;
 						}
 
-						if (action.Contains("Break"))
-						{
-							phase.detail |= Phase.Detail.Break;
-						}
-
-						if (action.Contains("Smash"))
-						{
-							phase.detail |= Phase.Detail.Smash;
-						}
-
-						if (action.Contains("特攻"))
-						{
-							phase.detail |= Phase.Detail.Efficacy;
-						}
+						phase.detail |= row?.AttackDetails ?? CombatViewerExMethods.ActS2I.AttackDetails(action);
 
 						if (guardRemaining > 0)
 						{
