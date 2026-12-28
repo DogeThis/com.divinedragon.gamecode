@@ -133,7 +133,8 @@ namespace Combat
 
 				if (assets[1].Name == "uBody_null")
 				{
-					if (assets[5].Name.Contains("Fyd"))
+					// A class resolved for the editor can have no dress or mount.
+					if (assets[5].Name?.Contains("Fyd") == true)
 					{
 						if (assets[5].Name.EndsWith("_c707"))
 						{

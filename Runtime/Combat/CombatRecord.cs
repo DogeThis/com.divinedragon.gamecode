@@ -483,6 +483,9 @@ namespace Combat
 
 				var weaponStyle = assetForm.Appearance.CalcWeaponStyle(MapDistance);
 				var appearance = new CharacterAppearance(assetForm.Appearance, weaponStyle, assetForm.ResolveViewerAnimations(weaponStyle));
+				if (viewer.ActiveAction != null && viewer.Playback.ExerciseClips != null)
+					foreach (var entry in viewer.Playback.ExerciseClips)
+						if (entry.Slot == objName) appearance.AnimSet?.ApplyExercise(entry);
 				CharacterGameStatus status;
 				if (Side.IsChainAtk(side))
 				{

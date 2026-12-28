@@ -28,6 +28,9 @@ namespace Combat
 		public IReadOnlyList<ViewerAction> Rows => rows;
 		public ViewerAction PlayingRow { get; private set; }
 		public ViewerAction Current { get; private set; }
+		// A temporary exercise can test an indirect state, such as Ready,
+		// before the first exchange has bound its attack and reaction.
+		internal IReadOnlyList<ViewerAction> ExerciseClips { get; set; }
 		private bool loop;
 		public bool Loop
 		{
@@ -146,6 +149,7 @@ namespace Combat
 			started.Clear();
 			failures.Clear();
 			PlayingRow = null;
+			ExerciseClips = null;
 			loop = repeat;
 			range = tiles;
 			if (Current == null) passRange = 0;
