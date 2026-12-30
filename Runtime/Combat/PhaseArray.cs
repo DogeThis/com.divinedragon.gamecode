@@ -117,8 +117,11 @@ namespace Combat
 		}
 
 		public void PostProcess(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, CharacterGameStatus[] gsDragonic, int? nextViewerSide = null)
+			=> PostProcess(style, gameStatus, gsChainAtk, gsDragonic, nextViewerSide, null);
+
+		internal void PostProcess(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, CharacterGameStatus[] gsDragonic, int? nextViewerSide, ViewerTrace trace)
 		{
-			DecideAnimationHash(style, gameStatus, gsChainAtk, nextViewerSide);
+			DecideAnimationHash(style, gameStatus, gsChainAtk, nextViewerSide, trace);
 			MarkUseAnims(gameStatus, gsChainAtk, gsDragonic);
 		}
 
@@ -145,7 +148,7 @@ namespace Combat
 			}
 		}
 
-		private void DecideAnimationHash(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, int? nextViewerSide)
+		private void DecideAnimationHash(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, int? nextViewerSide, ViewerTrace trace)
 		{
 			CharacterAnimset[] animsets = new CharacterAnimset[4];
 			if (gameStatus[0].IsValid())
@@ -217,6 +220,12 @@ namespace Combat
 					continue;
 				}
 
+				int Roll(int side, int last, int[] candidates)
+				{
+					trace?.Choices(side == attackSide, animsets[side], last, candidates);
+					return animsets[side].SelectRandom(last, candidates);
+				}
+
 				if (gameStatus[attackSide].IsValid() && phase.AttackHash == 0)
 				{
 					int attackHash;
@@ -246,12 +255,12 @@ namespace Combat
 						if (lowEnemy)
 						{
 							// Blob <PrivateImplementationDetails>.45F73898 from global-metadata.dat (decomp printed { 1, 2, 3, 4, 5, 6, 7 })
-							attackHash = animsets[attackSide].SelectRandom(lastHash, new int[7] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf, 0x2f234971, 0x2f234971 });
+							attackHash = Roll(attackSide, lastHash, new int[7] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf, 0x2f234971, 0x2f234971 });
 						}
 						else
 						{
 							// Blob <PrivateImplementationDetails>.4719C034 from global-metadata.dat (decomp printed { 1, 2, 3, 4, 5 })
-							attackHash = animsets[attackSide].SelectRandom(lastHash, new int[5] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf });
+							attackHash = Roll(attackSide, lastHash, new int[5] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf });
 						}
 					}
 
@@ -341,14 +350,14 @@ namespace Combat
 						if (following.HasValue && following.Value != phase.AttackSide && animsets[defendSide].Has(0xdf942c7) && !style.Any(CombatStyle.LastBoss))
 						{
 							phase.hitType.Change(Phase.HitType.Miss, Phase.HitType.Parry);
-							missHash = animsets[defendSide].SelectRandom(0, new int[2] { 0xdf942c7, -0x809805c });
+							missHash = Roll(defendSide, 0, new int[2] { 0xdf942c7, -0x809805c });
 						}
 						else
 						{
 							Phase prev = phase.Prev;
 							int lastHash = (prev == null || phase.AttackSide != prev.AttackSide) ? 0 : prev.DamageHash;
 							// Blob <PrivateImplementationDetails>.3A9CC650 from global-metadata.dat (decomp printed { -0x6249a1f3, 0x67b9636e, 0 })
-							missHash = animsets[defendSide].SelectRandom(lastHash, new int[3] { 0x7a0e730a, -0x6249a1f3, 0x67b9636e });
+							missHash = Roll(defendSide, lastHash, new int[3] { 0x7a0e730a, -0x6249a1f3, 0x67b9636e });
 						}
 
 						phase.DamageHash = missHash;
@@ -363,14 +372,14 @@ namespace Combat
 						{
 							Phase prev = phase.Prev;
 							int lastHash = (prev == null || phase.AttackSide != prev.AttackSide) ? 0 : prev.DamageHash;
-							phase.DamageHash = animsets[defendSide].SelectRandom(lastHash, new int[2] { -0x6249a1f3, 0x67b9636e });
+							phase.DamageHash = Roll(defendSide, lastHash, new int[2] { -0x6249a1f3, 0x67b9636e });
 						}
 					}
 					else
 					{
 						Phase prev = phase.Prev;
 						int lastHash = (prev == null || phase.AttackSide != prev.AttackSide) ? 0 : prev.DamageHash;
-						phase.DamageHash = animsets[defendSide].SelectRandom(lastHash, new int[2] { -0x6249a1f3, 0x67b9636e });
+						phase.DamageHash = Roll(defendSide, lastHash, new int[2] { -0x6249a1f3, 0x67b9636e });
 					}
 				}
 

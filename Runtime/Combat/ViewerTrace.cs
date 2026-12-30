@@ -10,7 +10,7 @@ namespace Combat
 		internal enum Kind
 		{
 			Queued, Enter, Finish, Interrupt, Remove,
-			Pair, Range, Run, Retreat, Strike, Reaction, Recoil, Backstep, Ready
+			Pair, Range, Run, Retreat, Strike, Reaction, Recoil, Backstep, Ready, Guard
 		}
 
 		internal enum StepReason { Distance, Combo, Parry, Engage, Finish, PhaseChanged }
@@ -31,6 +31,20 @@ namespace Combat
 		}
 
 		internal readonly List<Fact> Pending = new List<Fact>();
+
+		// SelectRandom shuffles its input in place. Capture the distinct choices
+		// before that shuffle, using the same availability and no-repeat rules.
+		// No second roll, even when viewing a graph long after the fight.
+		internal int[] AttackOptions, ReactionOptions;
+		internal void Choices(bool attack, CharacterAnimset set, int last, int[] candidates)
+		{
+			var choices = new List<int>(candidates.Length);
+			foreach (int hash in candidates)
+				if (hash != last && !choices.Contains(hash) && set.Has(hash)) choices.Add(hash);
+			var options = choices.Count > 1 ? choices.ToArray() : null;
+			if (attack) AttackOptions = options;
+			else ReactionOptions = options;
+		}
 
 		// A counter can start before the previous attack exits. Do not
 		// schedule the tail of that attack as a second strike in this row.

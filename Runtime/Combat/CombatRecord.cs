@@ -448,7 +448,7 @@ namespace Combat
 			// Only the opener can use RunStart to enter at full speed.
 			if (!first) phase.detail &= ~Phase.Detail.FirstAttack;
 			if (next != null) phase.detail &= ~Phase.Detail.LastAttack;
-			PhaseArray.PostProcess(CombatStyle, GameStatus, GameStatusChainAtk, GameStatusDragonize, next?.AttackSide);
+			PhaseArray.PostProcess(CombatStyle, GameStatus, GameStatusChainAtk, GameStatusDragonize, next?.AttackSide, action.Trace);
 			if (action.Exchange && phase.AttackHash == 0)
 				throw new System.InvalidOperationException(action.SlotFor(action.AttackSide) + " has no available normal attacks.");
 			CombatStyle |= CombatStyleFuncs.MakeStyle2nd(this);

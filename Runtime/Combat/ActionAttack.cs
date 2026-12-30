@@ -950,7 +950,9 @@ namespace Combat
 			var guard = new ActionDamage(CP, enemy, m_Phase, ev, this);
 			enemy.FSM.AddFirst(guard);
 			CP.Enemy.Effect.CreateGuard();
-			if (!ev.HitIsDummy() && CP.IsPhysicalAttacking && m_Phase.detail.NoneOf((Phase.Detail)0x10))
+			bool recoil = !ev.HitIsDummy() && CP.IsPhysicalAttacking && m_Phase.detail.NoneOf(Phase.Detail.EngageAttack);
+			enemy.FSM.Trace?.Record(ViewerTrace.Kind.Guard, guard, recoil ? Hash.Repelled : 0);
+			if (recoil)
 			{
 				CombatWorld.Instance.Observable.OnHitstopEnd.FirstOrDefault().Subscribe(delegate (Unit _)
 				{
