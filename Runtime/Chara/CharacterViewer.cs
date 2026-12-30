@@ -16,6 +16,7 @@ namespace Chara
 	{
 		[HideInInspector]
 		public CharacterViewerSettings EditorSetting;
+		private CharacterViewerSettings m_RuntimeSettings;
 		public static CharacterViewer Instance { get; private set; }
 
 #if UNITY_EDITOR || !UNITY_SWITCH
@@ -118,7 +119,8 @@ namespace Chara
 			App.AssetTable.Load();
 			if (EditorSetting == null)
 			{
-				EditorSetting = new CharacterViewerSettings();
+				m_RuntimeSettings = ScriptableObject.CreateInstance<CharacterViewerSettings>();
+				EditorSetting = m_RuntimeSettings;
 				EditorSetting.Initialize();
 			}
 
@@ -267,6 +269,12 @@ namespace Chara
 
 		private void OnDestroy()
 		{
+			// Only the settings created for this viewer belong to it.
+			if (m_RuntimeSettings != null)
+			{
+				Destroy(m_RuntimeSettings);
+			}
+
 			if (m_Coroutine != null)
 			{
 				m_Coroutine.Dispose();
