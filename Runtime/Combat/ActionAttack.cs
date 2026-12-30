@@ -163,12 +163,14 @@ namespace Combat
 
 					if (prev != null && prev.DamageSide == CP.Side && prev.hitType.Any(Phase.HitType.Parry) && m_Phase.AttackHash != -0x530f334a && !m_Phase.detail.Any(Phase.Detail.ChainGrd))
 					{
+						CP.FSM.Trace?.Record(ViewerTrace.Kind.AfterParry, this);
 						NextStage();
 					}
 					else
 					{
 						PrefetchedSignal signal = CP.Prefetched[m_Phase.AttackHash];
-						if (signal.IsAttackRangeValid && !record.CombatStyle.Any(CombatStyle.Crosscut))
+						bool hasRange = signal.IsAttackRangeValid;
+						if (hasRange && !record.CombatStyle.Any(CombatStyle.Crosscut))
 						{
 							float distance = FXZ.Distance(CP.Pos2D, CP.Enemy.Pos2D);
 							float farRange = signal.AttackFarRange;
@@ -227,6 +229,7 @@ namespace Combat
 										}
 										else
 										{
+											CP.FSM.Trace?.RunLimited(this, runDistance);
 											m_WorldArrivalTime = 0f;
 										}
 									}
@@ -242,11 +245,19 @@ namespace Combat
 									CP.Turn.TurnToEnemy();
 									predicted = true;
 								}
+								else
+								{
+									CP.FSM.Trace?.Record(ViewerTrace.Kind.AlreadyEvading, this, CP.Enemy.PlayingHash);
+								}
 							}
 							else
 							{
 								m_WorldArrivalTime = 0f;
 							}
+						}
+						else
+						{
+							CP.FSM.Trace?.Record(hasRange ? ViewerTrace.Kind.Crosscut : ViewerTrace.Kind.InvalidRange, this);
 						}
 					}
 				}
@@ -950,8 +961,10 @@ namespace Combat
 			var guard = new ActionDamage(CP, enemy, m_Phase, ev, this);
 			enemy.FSM.AddFirst(guard);
 			CP.Enemy.Effect.CreateGuard();
-			bool recoil = !ev.HitIsDummy() && CP.IsPhysicalAttacking && m_Phase.detail.NoneOf(Phase.Detail.EngageAttack);
-			enemy.FSM.Trace?.Record(ViewerTrace.Kind.Guard, guard, recoil ? Hash.Repelled : 0);
+			bool dummy = ev.HitIsDummy();
+			bool physical = !dummy && CP.IsPhysicalAttacking;
+			bool recoil = physical && m_Phase.detail.NoneOf(Phase.Detail.EngageAttack);
+			enemy.FSM.Trace?.Guard(guard, dummy, physical, recoil);
 			if (recoil)
 			{
 				CombatWorld.Instance.Observable.OnHitstopEnd.FirstOrDefault().Subscribe(delegate (Unit _)

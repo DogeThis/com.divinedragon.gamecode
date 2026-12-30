@@ -10,10 +10,16 @@ namespace Combat
 		internal enum Kind
 		{
 			Queued, Enter, Finish, Interrupt, Remove,
-			Pair, Range, Run, Retreat, Strike, Reaction, Recoil, Backstep, Ready, Guard
+			Pair, Range, Run, Retreat, Strike, Reaction, Recoil, Backstep, Ready, Guard,
+			RunLimited, AlreadyEvading, AfterParry, InvalidRange, Crosscut
 		}
 
-		internal enum StepReason { Distance, Combo, Parry, Engage, Finish, PhaseChanged }
+		internal enum StepReason { Distance, Combo, Parry, Engage, Finish, PhaseChanged, FollowUp }
+		internal enum GuardReason { Unknown, ExtraHit, Nonphysical, Engage, Recoil }
+		// The check which established the pool, before missing clips and repeats
+		// are removed. A one-motion pool still explains excluded alternatives.
+		internal enum Pool { Unknown, Normal, Finisher, DeathTalk, Standing, Ranged, NoCounter, MissingParry, LastBoss, Parry, Magic, Sideways }
+		internal enum Deflect { Unknown, Enemy, Weapon, Health, Paired, Chance, Class, Allowed }
 
 		// State is an identity, never consulted for its (mutable) progress later.
 		// Save the actual choices before the game can restore the phase's hashes.
@@ -26,6 +32,8 @@ namespace Combat
 			internal float Distance, Near, Far;
 			internal Phase.HitType Hit;
 			internal StepReason Reason;
+			internal IdleCheck Idle;
+			internal GuardReason Guard;
 			internal string Signal;
 			internal bool Dummy;
 		}
@@ -36,14 +44,27 @@ namespace Combat
 		// before that shuffle, using the same availability and no-repeat rules.
 		// No second roll, even when viewing a graph long after the fight.
 		internal int[] AttackOptions, ReactionOptions;
-		internal void Choices(bool attack, CharacterAnimset set, int last, int[] candidates)
+		internal Pool AttackPool, ReactionPool;
+		internal Deflect Shot;
+		internal int PreviousAttack, PreviousReaction;
+		internal void Choices(bool attack, CharacterAnimset set, int last, int[] candidates, Pool pool = Pool.Unknown)
 		{
 			var choices = new List<int>(candidates.Length);
 			foreach (int hash in candidates)
 				if (hash != last && !choices.Contains(hash) && set.Has(hash)) choices.Add(hash);
-			var options = choices.Count > 1 ? choices.ToArray() : null;
-			if (attack) AttackOptions = options;
-			else ReactionOptions = options;
+			var options = choices.Count > 0 ? choices.ToArray() : null;
+			if (attack)
+			{
+				AttackOptions = options;
+				AttackPool = pool;
+				PreviousAttack = last;
+			}
+			else
+			{
+				ReactionOptions = options;
+				ReactionPool = pool;
+				PreviousReaction = last;
+			}
 		}
 
 		// A counter can start before the previous attack exits. Do not
@@ -96,6 +117,20 @@ namespace Combat
 			internal void Range(State state, float distance, float near, float far)
 				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.Range,
 					Distance = distance, Near = near, Far = far });
+
+			internal void RunLimited(State state, float distance)
+				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.RunLimited, Distance = distance });
+
+			internal void Ready(State state, IdleCheck idle, int current)
+				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.Ready,
+					Idle = idle, Motion = idle.Available ? Hash.Ready : 0,
+					Requested = idle.Motion != 0 ? idle.Motion : current });
+
+			internal void Guard(State state, bool dummy, bool physical, bool recoil)
+				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.Guard,
+					Motion = recoil ? Hash.Repelled : 0,
+					Guard = dummy ? GuardReason.ExtraHit : !physical ? GuardReason.Nonphysical :
+						recoil ? GuardReason.Recoil : GuardReason.Engage });
 
 			internal void Reaction(State state, State attack, int requested, Phase phase, AnimationEvent signal)
 				=> trace.Add(new Fact { Side = side, State = state, Kind = Kind.Reaction,

@@ -52,10 +52,15 @@ namespace Combat
 					needFinish = true;
 				}
 
-				if (!needFinish && (m_Phase.IsComboToNext || (record.Preview?.Continuous == true &&
-					CombatViewer.Instance.Playback.FollowUp?.AttackSide == m_Phase.AttackSide)))
+				if (!needFinish && m_Phase.IsComboToNext)
 				{
 					reason = ViewerTrace.StepReason.Combo;
+					needFinish = true;
+				}
+				else if (!needFinish && record.Preview?.Continuous == true &&
+					CombatViewer.Instance.Playback.FollowUp?.AttackSide == m_Phase.AttackSide)
+				{
+					reason = ViewerTrace.StepReason.FollowUp;
 					needFinish = true;
 				}
 				if (!needFinish)

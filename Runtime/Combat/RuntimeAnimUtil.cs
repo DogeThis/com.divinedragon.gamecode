@@ -2,6 +2,25 @@ using UnityEngine;
 
 namespace Combat
 {
+	// Return the reason alongside the answer. A Ready cue needs the same
+	// animator sample that decided it, before the next Play changes it.
+	internal readonly struct IdleCheck
+	{
+		internal enum Status { Unknown, NoAnimator, Starting, Running, Idle, Recovering, Recovered }
+		internal readonly Status Result;
+		internal readonly int Motion;
+		internal readonly float Progress, Threshold;
+		internal bool Available => Result == Status.Idle || Result == Status.Recovered || Result == Status.NoAnimator;
+
+		internal IdleCheck(Status result, float progress = 0, float threshold = 0, int motion = 0)
+		{
+			Result = result;
+			Motion = motion;
+			Progress = progress;
+			Threshold = threshold;
+		}
+	}
+
 	internal static class RuntimeAnimUtil
 	{
 		public static bool IsAttack(int hash)
@@ -40,11 +59,14 @@ namespace Combat
 		}
 
 		public static bool IsIdle(this AnimatorStateInfo state, float backwardCancelNT = 1f)
+			=> CheckIdle(state, backwardCancelNT).Available;
+
+		internal static IdleCheck CheckIdle(AnimatorStateInfo state, float backwardCancelNT)
 		{
 			int fullPathHash = state.fullPathHash;
-			if (fullPathHash == -0x73d05908 || fullPathHash == -0x64cbc30a)
+			if (fullPathHash == Hash.RunStart || fullPathHash == Hash.RunLoop)
 			{
-				return false;
+				return new IdleCheck(IdleCheck.Status.Running, motion: fullPathHash);
 			}
 
 			// On an override controller the idle clip can loop while the
@@ -52,10 +74,12 @@ namespace Combat
 			// second recovery window for the preceding attack or dodge.
 			if (state.loop || fullPathHash == Hash.Idle || fullPathHash == Hash.RelaxLoop)
 			{
-				return true;
+				return new IdleCheck(IdleCheck.Status.Idle, motion: fullPathHash);
 			}
 
-			return state.normalizedTime >= backwardCancelNT;
+			float progress = state.normalizedTime;
+			return new IdleCheck(progress >= backwardCancelNT ? IdleCheck.Status.Recovered : IdleCheck.Status.Recovering,
+				progress, backwardCancelNT, fullPathHash);
 		}
 	}
 }

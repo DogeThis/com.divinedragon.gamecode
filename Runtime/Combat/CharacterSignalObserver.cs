@@ -88,11 +88,10 @@ namespace Combat
 					if (enemy != null)
 					{
 						int hash = chr.PlayingEvent == null ? Hash.Ready : Hash.ToHash(chr.PlayingEvent.stringParameter);
-						bool available = enemy.IsIdle;
+						var idle = enemy.CheckIdle();
 						if (hash == Hash.Ready)
-							chr.FSM?.Trace?.Record(ViewerTrace.Kind.Ready, chr.FSM.CurrentState,
-								available ? Hash.Ready : 0, enemy.PlayingHash);
-						if (available) enemy.Play(hash, 0, -1f, -1f);
+							chr.FSM?.Trace?.Ready(chr.FSM.CurrentState, idle, enemy.PlayingHash);
+						if (idle.Available) enemy.Play(hash, 0, -1f, -1f);
 					}
 				}).AddToWorldDisposer(go);
 			}

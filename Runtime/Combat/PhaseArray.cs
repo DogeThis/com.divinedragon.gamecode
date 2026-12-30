@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Pool = Combat.ViewerTrace.Pool;
+using Deflect = Combat.ViewerTrace.Deflect;
 
 namespace Combat
 {
@@ -148,6 +150,19 @@ namespace Combat
 			}
 		}
 
+		// Keep the original short-circuit order. In particular the 30% roll is
+		// after the paired Emblem check and before the class check.
+		private static Deflect CheckDeflection(CharacterGameStatus[] gameStatus, int attackSide, int defendSide)
+		{
+			if (defendSide != 0) return Deflect.Enemy;
+			if (gameStatus[0].WeaponStyle != WeaponStyle.Hit) return Deflect.Weapon;
+			if (!gameStatus[0].IsHPMax) return Deflect.Health;
+			if (gameStatus[Side.ToGrandew(attackSide)].IsValid()) return Deflect.Paired;
+			if (!App.Random.Combat.IsProbability100(30f)) return Deflect.Chance;
+			if (gameStatus[0].Appearance.IsHighClass || gameStatus[0].IsEngaging) return Deflect.Allowed;
+			return Deflect.Class;
+		}
+
 		private void DecideAnimationHash(CombatStyle style, CharacterGameStatus[] gameStatus, CharacterGameStatus[] gsChainAtk, int? nextViewerSide, ViewerTrace trace)
 		{
 			CharacterAnimset[] animsets = new CharacterAnimset[4];
@@ -220,9 +235,9 @@ namespace Combat
 					continue;
 				}
 
-				int Roll(int side, int last, int[] candidates)
+				int Roll(int side, int last, Pool pool, int[] candidates)
 				{
-					trace?.Choices(side == attackSide, animsets[side], last, candidates);
+					trace?.Choices(side == attackSide, animsets[side], last, candidates, pool);
 					return animsets[side].SelectRandom(last, candidates);
 				}
 
@@ -240,27 +255,29 @@ namespace Combat
 					}
 					else
 					{
-						bool lowEnemy = false;
-						if (style.NoneOf(CombatStyle.DieTalk) && phase.detail.NoneOf(Phase.Detail.StandingDie))
+						var pool = Pool.Normal;
+						if (!style.NoneOf(CombatStyle.DieTalk)) pool = Pool.DeathTalk;
+						else if (!phase.detail.NoneOf(Phase.Detail.StandingDie)) pool = Pool.Standing;
+						else
 						{
 							int enemySide = Side.ToEnemy(phase.AttackSide);
 							if (phase.HP[enemySide] < 1 && phase.MaxHP[enemySide] > 0)
 							{
-								lowEnemy = true;
+								pool = Pool.Finisher;
 							}
 						}
 
 						Phase prev = phase.Prev;
 						int lastHash = (prev == null || phase.AttackSide != prev.AttackSide) ? 0 : prev.AttackHash;
-						if (lowEnemy)
+						if (pool == Pool.Finisher)
 						{
 							// Blob <PrivateImplementationDetails>.45F73898 from global-metadata.dat (decomp printed { 1, 2, 3, 4, 5, 6, 7 })
-							attackHash = Roll(attackSide, lastHash, new int[7] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf, 0x2f234971, 0x2f234971 });
+							attackHash = Roll(attackSide, lastHash, pool, new int[7] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf, 0x2f234971, 0x2f234971 });
 						}
 						else
 						{
 							// Blob <PrivateImplementationDetails>.4719C034 from global-metadata.dat (decomp printed { 1, 2, 3, 4, 5 })
-							attackHash = Roll(attackSide, lastHash, new int[5] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf });
+							attackHash = Roll(attackSide, lastHash, pool, new int[5] { 0x12fbdca6, -0x740d72e4, -0x30a4276, 0x62912829, 0x159618bf });
 						}
 					}
 
@@ -347,24 +364,29 @@ namespace Combat
 						// In a live playlist the next row is still editable. Only
 						// its attacking side is needed to choose a counter parry.
 						int? following = next != null && next != Phase.Null ? next.AttackSide : nextViewerSide;
-						if (following.HasValue && following.Value != phase.AttackSide && animsets[defendSide].Has(0xdf942c7) && !style.Any(CombatStyle.LastBoss))
+						var pool = !following.HasValue || following.Value == phase.AttackSide ? Pool.NoCounter :
+							!animsets[defendSide].Has(Hash.ParryL) ? Pool.MissingParry :
+							style.Any(CombatStyle.LastBoss) ? Pool.LastBoss : Pool.Parry;
+						if (pool == Pool.Parry)
 						{
 							phase.hitType.Change(Phase.HitType.Miss, Phase.HitType.Parry);
-							missHash = Roll(defendSide, 0, new int[2] { 0xdf942c7, -0x809805c });
+							missHash = Roll(defendSide, 0, pool, new int[2] { 0xdf942c7, -0x809805c });
 						}
 						else
 						{
 							Phase prev = phase.Prev;
 							int lastHash = (prev == null || phase.AttackSide != prev.AttackSide) ? 0 : prev.DamageHash;
 							// Blob <PrivateImplementationDetails>.3A9CC650 from global-metadata.dat (decomp printed { -0x6249a1f3, 0x67b9636e, 0 })
-							missHash = Roll(defendSide, lastHash, new int[3] { 0x7a0e730a, -0x6249a1f3, 0x67b9636e });
+							missHash = Roll(defendSide, lastHash, pool, new int[3] { 0x7a0e730a, -0x6249a1f3, 0x67b9636e });
 						}
 
 						phase.DamageHash = missHash;
 					}
 					else if (weaponStyle == 2)
 					{
-						if (defendSide == 0 && (int)gameStatus[0].WeaponStyle == 1 && gameStatus[0].IsHPMax && !gameStatus[Side.ToGrandew(attackSide)].IsValid() && App.Random.Combat.IsProbability100(30f) && (gameStatus[0].Appearance.IsHighClass || gameStatus[0].IsEngaging))
+						var deflection = CheckDeflection(gameStatus, attackSide, defendSide);
+						if (trace != null) trace.Shot = deflection;
+						if (deflection == Deflect.Allowed)
 						{
 							phase.hitType.Change(Phase.HitType.Miss, Phase.HitType.Knockoff);
 						}
@@ -372,14 +394,15 @@ namespace Combat
 						{
 							Phase prev = phase.Prev;
 							int lastHash = (prev == null || phase.AttackSide != prev.AttackSide) ? 0 : prev.DamageHash;
-							phase.DamageHash = Roll(defendSide, lastHash, new int[2] { -0x6249a1f3, 0x67b9636e });
+							phase.DamageHash = Roll(defendSide, lastHash, Pool.Ranged, new int[2] { -0x6249a1f3, 0x67b9636e });
 						}
 					}
 					else
 					{
 						Phase prev = phase.Prev;
 						int lastHash = (prev == null || phase.AttackSide != prev.AttackSide) ? 0 : prev.DamageHash;
-						phase.DamageHash = Roll(defendSide, lastHash, new int[2] { -0x6249a1f3, 0x67b9636e });
+						var pool = weaponStyle == (int)WeaponStyle.Magic ? Pool.Magic : Pool.Sideways;
+						phase.DamageHash = Roll(defendSide, lastHash, pool, new int[2] { -0x6249a1f3, 0x67b9636e });
 					}
 				}
 

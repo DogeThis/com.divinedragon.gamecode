@@ -510,33 +510,23 @@ namespace Combat
 			}
 		}
 
-		public bool IsIdle
+		public bool IsIdle => CheckIdle().Available;
+
+		internal IdleCheck CheckIdle()
 		{
-			get
+			if (BodyAnimator == null || !BodyAnimator.enabled)
 			{
-				if (BodyAnimator == null || !BodyAnimator.enabled)
-				{
-					return true;
-				}
-
-				if (Play直後Idle誤判断防止フレーム数 > 0)
-				{
-					return false;
-				}
-
-				PrefetchedSignal a = PlayingStore;
-				float ratio;
-				if (a.IsNotNull())
-				{
-					ratio = a.BackwardCancelNT(Config.BackwardCancelRatio);
-				}
-				else
-				{
-					ratio = 1f;
-				}
-
-				return RuntimeAnimUtil.IsIdle(GetAnimatorStateInfo(), ratio);
+				return new IdleCheck(IdleCheck.Status.NoAnimator);
 			}
+
+			if (Play直後Idle誤判断防止フレーム数 > 0)
+			{
+				return new IdleCheck(IdleCheck.Status.Starting);
+			}
+
+			PrefetchedSignal playing = PlayingStore;
+			float ratio = playing.IsNotNull() ? playing.BackwardCancelNT(Config.BackwardCancelRatio) : 1f;
+			return RuntimeAnimUtil.CheckIdle(GetAnimatorStateInfo(), ratio);
 		}
 
 		public bool IsPhysicalAttacking
