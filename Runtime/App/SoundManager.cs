@@ -83,8 +83,8 @@ namespace App
 		private SoundSystem.ISoundParam Param { get; set; }
 
 #if UNITY_EDITOR || !UNITY_SWITCH
-		/// <summary>Viewer addition: true once Init created the Wwise wrappers (GameSound.Initialize).</summary>
-		public bool IsInitialized { get { return Param != null; } }
+		/// <summary>True after Init finishes, even when the viewer uses the silent Wwise stub.</summary>
+		public bool IsInitialized { get { return m_isInitialized; } }
 #endif
 		private SoundSystem.ISoundLoad Loader { get; set; }
 		private SoundSystem.ISoundPlay Player { get; set; }
@@ -337,6 +337,11 @@ namespace App
 
 		private void Update()
 		{
+#if UNITY_EDITOR || !UNITY_SWITCH
+			// Combat still uses the sound wrappers. Mixing requires a running engine,
+			// a game configuration and bus metering, which the silent viewer lacks.
+			if (!AkSoundEngine.IsInitialized()) return;
+#endif
 			if (m_isInitialized)
 			{
 				UpdateListenerPosition();

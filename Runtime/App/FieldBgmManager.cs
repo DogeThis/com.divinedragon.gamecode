@@ -206,13 +206,14 @@ namespace App
 
 		private string GetStateGroupName()
 		{
-			ChapterData chapter = SingletonClass<GameUserData>.Instance.Chapter;
-			if (chapter == null || !chapter.Cid.StartsWith("CID_"))
+			// The viewers start without a save, so even the user data can be absent.
+			string cid = SingletonClass<GameUserData>.Instance?.Chapter?.Cid;
+			if (cid == null || !cid.StartsWith("CID_"))
 			{
 				return "";
 			}
 
-			return chapter.Cid.Substring("CID_".Length);
+			return cid.Substring("CID_".Length);
 		}
 	}
 }
