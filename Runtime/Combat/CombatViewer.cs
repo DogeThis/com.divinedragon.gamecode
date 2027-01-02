@@ -309,7 +309,7 @@ namespace Combat
 			do
 			{
 				Playback.Begin(DefaultRange);
-				if (Playback.StartsPass || ActiveAction == null) ResumePlacement = null;
+				if (Playback.StartsPass || ActiveAction == null || ActiveAction.StartingGap > 0) ResumePlacement = null;
 				yield return RunOnce();
 				Playback.Finish(false);
 				if (CurrentState == State.Failed) break;
@@ -498,13 +498,17 @@ namespace Combat
 					// Give an ending pose the same hold as the end of a loop.
 					if (played && (Playback.WillLoop || (stage.Ended && NextAction != null)))
 						yield return new WaitForSeconds(0.5f);
-					Playback.Finish(played, timedOut ? request.Action + " timed out." : null);
+					Playback.Finish(played && request.RunIssue == null, timedOut ? request.Action + " timed out." : request.RunIssue);
 				}
 
 				// One looping sequence is one fight. Only signal completion when
 				// the stage is about to close or there is nothing left to play.
 				if (!reuse && (timedOut || !stage.Ended)) break;
-				if (NextAction == null) SetState(State.Finished, "Finished");
+				if (NextAction == null)
+				{
+					if (request?.Finisher == true && !Playback.Loop) stage.HoldEnding();
+					SetState(State.Finished, "Finished");
+				}
 				while (NextAction == null)
 				{
 					if (!KeepStage || Settings.RepeatDemo || Settings.EternalCombat) yield break;

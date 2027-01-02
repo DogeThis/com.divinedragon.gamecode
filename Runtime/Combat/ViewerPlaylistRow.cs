@@ -49,6 +49,31 @@ namespace Combat
 		[SerializeField] private ViewerCue player, enemy;
 		[SerializeField] private int actorSide;
 		[SerializeField] private bool chain;
+		[SerializeField] private bool runIn;
+		[SerializeField] private int startingGap;
+
+		internal const int RunInGap = 12;
+		internal bool IsRun => Cue(actorSide).Pinned && (Action == "RunStart" || Action == "RunLoop");
+		internal bool RunIn => runIn && IsRun;
+		internal int StartingGap => startingGap;
+
+		// A run is still pinned to its movement slot. Stage the attack separately
+		// so that combat controls travel, timing and the opponent's response.
+		internal void SetRunIn(bool enabled)
+		{
+			if (!IsRun || !Partner.Automatic || HasSkills)
+				throw new InvalidOperationException("Choose a run with an automatic partner.");
+			runIn = enabled;
+			Exchange = enabled;
+			startingGap = enabled ? RunInGap : 0;
+		}
+
+		internal void SetStartingGap(int units)
+		{
+			if (units < 0 || units > 20 || (units > 0 && (Solo || RequiresScript)))
+				throw new ArgumentException("Choose a starting distance for a standard exchange.");
+			startingGap = units;
+		}
 
 		public int ActorSide => actorSide;
 		public int AttackSide => Cue(actorSide).Reaction ? 1 - actorSide : actorSide;
@@ -110,17 +135,25 @@ namespace Combat
 					throw new ArgumentException("Choose a specific action for this clip.");
 				if (!cue.Pinned && !cue.Attack && !cue.Reaction)
 					throw new ArgumentException("Queue this action from AnimSet Assist.");
-				if (!(cue.Attack && other.Reaction || cue.Reaction && other.Attack))
+				// A pinned response to a run-in still leaves the runner in charge.
+				bool respondingToRun = RunIn && side != actorSide && cue.Reaction;
+				if (!(cue.Attack && other.Reaction || cue.Reaction && other.Attack || respondingToRun))
 				{
 					Set(1 - side, other.With(null));
 					actorSide = side;
 				}
-				else if (cue.Pinned || !other.Pinned)
+				else if (!respondingToRun && (cue.Pinned || !other.Pinned))
 					actorSide = cue.Pinned ? side : cue.Attack ? side : 1 - side;
 			}
 			Set(side, cue);
+			if (runIn && !IsRun)
+			{
+				runIn = false;
+				startingGap = 0;
+			}
 			Exchange = !Solo;
 			if (!CanChain) chain = false;
+			if (Solo || RequiresScript) startingGap = 0;
 		}
 
 		internal bool CanChain => !player.Pinned && !enemy.Pinned && Cue(AttackSide).Attack;
@@ -128,6 +161,7 @@ namespace Combat
 		{
 			if (enabled && !CanChain) throw new ArgumentException("Chain attacks need a scripted attack.");
 			chain = enabled;
+			if (enabled) startingGap = 0;
 		}
 
 		internal void Swap()

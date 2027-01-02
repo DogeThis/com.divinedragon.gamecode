@@ -44,17 +44,24 @@ namespace Combat
 					CanFly[i] = IsFlying[i] || App.AssetTable.PresetNames[builder.ViewerPresetIndex].StartsWith("エンゲージ");
 				}
 			}
-			// Melee uses the viewer's run-in marks. A shooting fight starts
-			// one map cell per tile apart, capped as in CombatLocationShoot.
-			// Only do this at setup, never between attacks or after a dodge.
-			if (viewer.ActiveAction == null || viewer.ResumePlacement != null ||
-				!Record.CombatStyle.Any(CombatStyle.Shoot)) return;
+			// Only set the physical gap at setup. MapDistance still controls the
+			// weapon style. Without an override, keep the normal viewer marks for
+			// melee and use the game's shooting distance for ranged attacks.
+			if (viewer.ActiveAction == null || viewer.ResumePlacement != null) return;
+			int requested = viewer.ActiveAction.StartingGap;
+			if (requested == 0 && !Record.CombatStyle.Any(CombatStyle.Shoot)) return;
 			FXZ center = (RoughPos[0] + RoughPos[1]) * 0.5f;
 			FXZ axis = RoughPos[1] - RoughPos[0];
-			if (axis.isZero) return;
-			float gap = App.Map.CellToWorld(UnityEngine.Mathf.Min(Record.MapDistance, 3)) - App.Map.CellToWorld(0);
+			float gap = requested > 0 ? requested :
+				App.Map.CellToWorld(UnityEngine.Mathf.Min(Record.MapDistance, 3)) - App.Map.CellToWorld(0);
+			if (axis.isZero && requested == 0) return;
+			if (axis.isZero) axis = new FXZ(1f, 0f);
 			FXZ half = axis.normalized * (gap * 0.5f);
-			if ((center - half).SampleHeight() < -80f || (center + half).SampleHeight() < -80f) return;
+			if ((center - half).SampleHeight() < -80f || (center + half).SampleHeight() < -80f)
+			{
+				if (requested > 0) throw new System.InvalidOperationException("No ground at this starting distance. Try a smaller gap.");
+				return;
+			}
 			RoughPos[0] = Record.GameStatus[0].WorldPos = center - half;
 			RoughPos[1] = Record.GameStatus[1].WorldPos = center + half;
 		}

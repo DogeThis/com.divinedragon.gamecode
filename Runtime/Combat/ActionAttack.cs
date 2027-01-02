@@ -136,6 +136,8 @@ namespace Combat
 			else
 			{
 				CombatRecord record = world.Record;
+				var run = record.Preview?.RunIn == true && record.CurrentPhase == m_Phase ? record.Preview : null;
+				if (run != null) run.RunIssue = "The attack did not use an approach.";
 				if (m_Phase.AttackHash == -0x56203bfa && record.GameStatus[Side.ToMaster(m_Phase.AttackSide)].EmblemIdentifier != "Luc")
 				{
 					NextStage();
@@ -182,6 +184,8 @@ namespace Combat
 							}
 
 							CP.FSM.Trace?.Range(this, distance, nearRange, farRange);
+							if (run != null && distance <= farRange)
+								run.RunIssue = "No run needed for this attack. Try a larger starting distance.";
 							if (!(distance <= farRange && nearRange <= distance))
 							{
 								if (!(distance < nearRange))
@@ -217,6 +221,13 @@ namespace Combat
 										float runDistance = Mathf.Min(distance - target, wallDistance - (CP.Builder.Appearance.GetBodySize() + 0.8f), blockDistance - (CP.Builder.Appearance.GetBodySize() + 2.5f));
 										if (1f <= runDistance)
 										{
+											// Only choose the entry animation after combat has decided
+											// to move. Match the speed used by the arrival prediction.
+											if (run != null)
+											{
+												fromMaxSpeed = run.Action == "RunLoop";
+												run.RunIssue = null;
+											}
 											CP.Turn.TurnToEnemy();
 											CP.Move.RunTo(CP.Enemy.Pos2D, fromMaxSpeed);
 											CP.FSM.Trace?.Record(ViewerTrace.Kind.Run, this);
@@ -230,6 +241,7 @@ namespace Combat
 										else
 										{
 											CP.FSM.Trace?.RunLimited(this, runDistance);
+											if (run != null) run.RunIssue = "The approach was blocked.";
 											m_WorldArrivalTime = 0f;
 										}
 									}

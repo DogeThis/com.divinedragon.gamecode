@@ -13,6 +13,7 @@ namespace Combat
 		{
 			internal readonly FXZ[] Marks = new FXZ[2];
 			internal readonly FXZ[] Last = new FXZ[2];
+			internal bool CustomGap;
 		}
 		private readonly Placement placement;
 		private readonly string[] names = new string[2];
@@ -24,7 +25,7 @@ namespace Combat
 			this.viewer = viewer;
 			this.world = world;
 			distance = world.Record.MapDistance;
-			placement = viewer.ResumePlacement ?? new Placement();
+			placement = viewer.ResumePlacement ?? new Placement { CustomGap = viewer.ActiveAction?.StartingGap > 0 };
 			reusable = viewer.PreloadViewerActions && world.FSMBuilder is FSMBuilderStandard &&
 				world.ChainAttackers == null && !world.Characters[2] && !world.Characters[3];
 			for (int side = 0; side < 2; side++)
@@ -56,7 +57,10 @@ namespace Combat
 
 		public bool Matches(ViewerAction request)
 		{
-			if (distance != viewer.CombatRange) return false;
+			// A fixed opening gap starts a fresh fight. On replay discard marks
+			// from a staged exchange even if the first row uses automatic spacing.
+			if (request.StartingGap > 0 || (placement.CustomGap && viewer.Playback.NextStartsPass) ||
+				distance != viewer.CombatRange) return false;
 			for (int side = 0; side < 2; side++)
 				if (names[side] != request.SlotFor(side) || appearances[side] != Appearance(side)) return false;
 			return true;
@@ -101,6 +105,20 @@ namespace Combat
 				if (CameraManager.Instance) CameraManager.Instance.Stabilize();
 			}
 			world.ContinueViewerFight(request, viewer.Playback.StartsPass);
+		}
+
+		// A defeated stage is never reused. Keep its last frame available for
+		// inspection without letting WinLoop repeat while the queue is finished.
+		internal void HoldEnding()
+		{
+			if (!Ended) return;
+			for (int side = 0; side < 2; side++)
+			{
+				var actor = world.Characters[side];
+				if (!actor || !actor.Timespace || !actor.BodyAnimator) continue;
+				actor.Timespace.PerAnimationPlaybackRate = 0f;
+				actor.SetPlaybackRate(0f);
+			}
 		}
 
 		public void Settle(bool exchange)

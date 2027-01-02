@@ -13,12 +13,13 @@ namespace Combat
 		public bool Exchange { get => !Solo && !playAlone; private set => playAlone = !value; }
 		internal bool Finisher => Victory || RuntimeAnimUtil.IsDie(hash) || Cue(1 - AttackSide).Action == "Die*" ||
 			(!Receiving && (Partner.Automatic ? hash == Hash.AttackT : RuntimeAnimUtil.IsDie(PartnerOverride)));
-		internal bool Solo => !NeedsAttack && !Cue(actorSide).Attack;
+		internal bool Solo => !RunIn && !NeedsAttack && !Cue(actorSide).Attack;
+		internal string RunIssue { get; set; }
 		internal string PartnerAction => !Partner.Automatic ? Partner.Action :
 			!Exchange ? "Idle" : hash == Hash.Repelled ? "Guard" :
 			Receiving ? "Attack" : Finisher ? "Defeat" : "Take hit";
 		internal bool Playing { get; private set; }
-		internal bool CanOverlap => Exchange && !Finisher && !HasSkills && !RequiresScript && restore == null &&
+		internal bool CanOverlap => Exchange && !RunIn && !Finisher && !HasSkills && !RequiresScript && restore == null &&
 			(AttackDetails & Phase.Detail.Break) == 0;
 		internal bool Continuous, HitPassed;
 		private System.Action restore;
@@ -38,7 +39,7 @@ namespace Combat
 		};
 
 		// A pose has no partner action. Repelled and victory have fixed outcomes.
-		internal bool CanChoosePartner => Receiving || Cue(actorSide).Attack;
+		internal bool CanChoosePartner => RunIn || Receiving || Cue(actorSide).Attack;
 		private int[] PartnerActions => Receiving ? Attacks : Reactions;
 		private static bool NeedsAvoid(int reaction) =>
 			RuntimeAnimUtil.IsEvasion(reaction) || RuntimeAnimUtil.IsParry(reaction);
@@ -64,7 +65,7 @@ namespace Combat
 			var current = viewer.ActiveAction;
 			// After a defeat there may be no live stage. An Emblem preview can
 			// also have a different lead in one of the two positions.
-			if (!Clip || !partner || !attacker || partner.Prefetched == null || set == null ||
+			if (RunIn || !Clip || !partner || !attacker || partner.Prefetched == null || set == null ||
 				viewer.Record.MapDistance != viewer.CombatRange ||
 				(current?.SlotFor(side) ?? Side.ToName(side)) != SlotFor(side) ||
 				(current?.SlotFor(AttackSide) ?? Side.ToName(AttackSide)) != SlotFor(AttackSide))
@@ -112,7 +113,8 @@ namespace Combat
 		// the live controller, so edits to a playing row apply on the next pass.
 		internal ViewerAction Snapshot() => new ViewerAction
 		{
-			player = player, enemy = enemy, actorSide = actorSide, chain = chain
+			player = player, enemy = enemy, actorSide = actorSide, chain = chain,
+			runIn = runIn, startingGap = startingGap
 		};
 
 		internal Phase Prepare(CharacterGameStatus[] fighters)
@@ -129,7 +131,8 @@ namespace Combat
 				throw new InvalidOperationException("The partner no longer has " + PartnerAction + ".");
 			if (!Cue(actorSide).Pinned && hash != 0 && !(Receiving ? defender : attacker).Has(hash))
 				throw new InvalidOperationException(Slot + " has no " + Action + ".");
-			int attack = Receiving ? PartnerOverride : hash;
+			// Zero lets PhaseArray select a regular attack just like an Auto row.
+			int attack = RunIn ? 0 : Receiving ? PartnerOverride : hash;
 			int reaction = Receiving ? hash : PartnerOverride;
 			if (NeedsAttack && Partner.Automatic)
 			{
@@ -264,6 +267,19 @@ namespace Combat
 			}
 
 			if (CanAttack(phase.AttackHash)) return true;
+			if (RunIn)
+			{
+				foreach (int candidate in Attacks)
+				{
+					if (candidate == Hash.AttackC || candidate == Hash.AttackT || !CanAttack(candidate)) continue;
+					phase.AttackHash = candidate;
+					return true;
+				}
+				RunIssue = "No compatible regular attack for this run.";
+				Playing = false;
+				Exchange = false;
+				return false;
+			}
 			if (NeedsAttack && Partner.Automatic)
 			{
 				foreach (int candidate in Attacks)
@@ -296,7 +312,7 @@ namespace Combat
 		// Poses, transitions and loops occupy one turn. A victory pose follows the winning blow.
 		internal void AppendPose(Character actor)
 		{
-			if (!Clip || (Exchange && !Victory)) return;
+			if (!Clip || RunIn || (Exchange && !Victory)) return;
 			bool running = hash == Hash.RunStart || hash == Hash.RunLoop;
 			actor.FSM.Add(new ActionInvoke(() =>
 			{

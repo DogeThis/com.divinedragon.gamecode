@@ -44,6 +44,7 @@ namespace Combat
 			Edited?.Invoke();
 		}
 		public bool StartsPass { get; private set; }
+		internal bool NextStartsPass => nextStartsPass;
 		public int Version { get; private set; }
 		public int Remaining => rows.Count - started.Count;
 		public bool WillLoop => Loop && failures.Count == 0 && rows.Count > 0 && Remaining == 0;
@@ -58,7 +59,7 @@ namespace Combat
 				if (nextStartsPass || Current == null || !Current.Exchange || Current.Finisher ||
 					(Current.AttackDetails & Phase.Detail.Break) != 0) return null;
 				var next = Next;
-				if (next == null || !next.Exchange || next.RequiresScript || Current.SlotFor(0) != next.SlotFor(0) ||
+				if (next == null || next.StartingGap > 0 || !next.Exchange || next.RequiresScript || Current.SlotFor(0) != next.SlotFor(0) ||
 					Current.SlotFor(1) != next.SlotFor(1)) return null;
 				return next;
 			}
