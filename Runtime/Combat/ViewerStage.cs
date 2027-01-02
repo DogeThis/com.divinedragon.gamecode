@@ -121,14 +121,14 @@ namespace Combat
 			}
 		}
 
-		public void Settle(bool exchange)
+		public void Settle(bool keepMotion)
 		{
 			for (int side = 0; side < 2; side++)
 			{
 				var actor = world.Characters[side];
 				// IsIdle also means "can cancel". Let the controller blend out
 				// of attacks and reactions instead of cutting to frame zero.
-				if (!exchange) actor.PlayIdleNormalInstant();
+				if (!keepMotion) actor.PlayIdleNormalInstant();
 				actor.Turn.TurnToEnemy();
 			}
 		}

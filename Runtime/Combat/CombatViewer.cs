@@ -74,6 +74,18 @@ namespace Combat
 		internal ViewerStage.Placement ResumePlacement { get; private set; }
 		internal bool PreloadViewerActions => KeepStage || ActiveAction != null || (Settings && Settings.EternalCombat);
 
+		// A combat world needs both sides. In Solo an empty opposing slot
+		// can use a separate runtime copy without editing the scene or draft.
+		internal string PreviewSlot(ViewerAction row, int side)
+		{
+			string name = row.SlotFor(side);
+			int solo = Playback.SoloSide;
+			if (solo < 0 || solo == side) return name;
+			var other = transform.Find(name)?.GetComponent<CharacterBuilder>();
+			return other && other.HasViewerSelection && other.Appearance?.AnimsetNames?.Count > 0
+				? name : row.SlotFor(solo);
+		}
+
 		// Between exchanges keep accepting clicks while the next world loads.
 		internal bool CanQueue => Application.isPlaying && Instance == this && isActiveAndEnabled &&
 			(CurrentState == State.Playing || CurrentState == State.Finished ||
@@ -494,7 +506,7 @@ namespace Combat
 					bool played = (request.Playing || request.RequiresScript) && !timedOut;
 					request.Restore();
 					if (reuse && (!request.Continuous || Playback.FollowUp == null))
-						stage.Settle(played && request.Exchange);
+						stage.Settle(played && (request.Exchange || request.HoldStance));
 					// Give an ending pose the same hold as the end of a loop.
 					if (played && (Playback.WillLoop || (stage.Ended && NextAction != null)))
 						yield return new WaitForSeconds(0.5f);

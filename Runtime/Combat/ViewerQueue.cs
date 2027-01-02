@@ -31,6 +31,7 @@ namespace Combat
 		// A temporary exercise can test an indirect state, such as Ready,
 		// before the first exchange has bound its attack and reaction.
 		internal IReadOnlyList<ViewerAction> ExerciseClips { get; set; }
+		internal int SoloSide { get; set; } = -1;
 		private bool loop;
 		public bool Loop
 		{
@@ -151,6 +152,7 @@ namespace Combat
 			failures.Clear();
 			PlayingRow = null;
 			ExerciseClips = null;
+			SoloSide = -1;
 			loop = repeat;
 			range = tiles;
 			if (Current == null) passRange = 0;
@@ -183,6 +185,10 @@ namespace Combat
 			nextStartsPass = false;
 			started.Add(PlayingRow);
 			Current = PlayingRow.Snapshot();
+			// Only a single-target With opponent test can stage a cue. Keep
+			// this out of saved rows, comparisons and hand-authored sequences.
+			if (rows.Count == 1 && ExerciseClips?.Count == 1)
+				Current.SetExercise(ExerciseClips[0]);
 #if UNITY_EDITOR
 			Current.Trace = new ViewerTrace();
 #endif

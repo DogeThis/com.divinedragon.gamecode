@@ -38,7 +38,7 @@ namespace Combat
 				if (Side.IsMaster(i))
 				{
 					// A queued emblem uses the lead fighter's mark on the stage, but its own flight settings.
-					var slot = Record.Preview == null ? t : viewer.transform.Find(Record.Preview.SlotFor(i));
+					var slot = Record.Preview == null ? t : viewer.transform.Find(viewer.PreviewSlot(Record.Preview, i));
 					CharacterBuilder builder = slot.GetComponent<CharacterBuilder>();
 					IsFlying[i] = builder.Appearance.IsFlying;
 					CanFly[i] = IsFlying[i] || App.AssetTable.PresetNames[builder.ViewerPresetIndex].StartsWith("エンゲージ");

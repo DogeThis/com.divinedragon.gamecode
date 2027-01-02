@@ -485,7 +485,7 @@ namespace Combat
 				var appearance = new CharacterAppearance(assetForm.Appearance, weaponStyle, assetForm.ResolveViewerAnimations(weaponStyle));
 				if (viewer.ActiveAction != null && viewer.Playback.ExerciseClips != null)
 					foreach (var entry in viewer.Playback.ExerciseClips)
-						if (entry.Slot == objName) appearance.AnimSet?.ApplyExercise(entry);
+						if (entry.ActorSide == side && entry.Slot == objName) appearance.AnimSet?.ApplyExercise(entry);
 				CharacterGameStatus status;
 				if (Side.IsChainAtk(side))
 				{
@@ -607,8 +607,8 @@ namespace Combat
 			var row = viewer.ActiveAction;
 			if (row != null && !row.RequiresScript)
 			{
-				makechr(0, viewer.ActiveAction.SlotFor(0), 0, EngageStyle.None);
-				makechr(1, viewer.ActiveAction.SlotFor(1), 0, EngageStyle.None);
+				makechr(0, viewer.PreviewSlot(row, 0), 0, EngageStyle.None);
+				makechr(1, viewer.PreviewSlot(row, 1), 0, EngageStyle.None);
 				SetPreview(viewer.ActiveAction, viewer.ResumePlacement == null);
 				Location = BaseCombatLocation.CreateLocator(this);
 				Location.Calculate(null);

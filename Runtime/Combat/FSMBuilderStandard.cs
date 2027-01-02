@@ -44,7 +44,14 @@ namespace Combat
 
 				var phase = record.CurrentPhase;
 				int requested = phase.AttackHash;
-				if (preview.Pair(chrs[phase.AttackSide], phase)) BuildStandardPhase(phase);
+				if (preview.Pair(chrs[phase.AttackSide], phase))
+				{
+					preview.StageExercise(chrs[phase.AttackSide], phase);
+					// The defender's opening starts a little later than the attacker's.
+					// Wait until it and any staged pose have had time to play.
+					if (preview.StagingReady) FSMAdd_SyncEveryone();
+					BuildStandardPhase(phase);
+				}
 				owner.FSM.Trace?.Record(ViewerTrace.Kind.Pair, owner.FSM.CurrentState,
 					preview.Exchange ? phase.AttackHash : 0, requested);
 				preview.AppendPose(actor);

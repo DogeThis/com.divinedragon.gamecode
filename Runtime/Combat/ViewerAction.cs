@@ -134,6 +134,11 @@ namespace Combat
 			// Zero lets PhaseArray select a regular attack just like an Auto row.
 			int attack = RunIn ? 0 : Receiving ? PartnerOverride : hash;
 			int reaction = Receiving ? hash : PartnerOverride;
+			if (StagingReady && Action == "Attack*" && !Array.Exists(Attacks, candidate => candidate != Hash.AttackC && candidate != Hash.AttackT && attacker.Has(candidate)))
+			{
+				attack = attacker.SelectInOrder(Attacks);
+				if (attack == 0) Exchange = false;
+			}
 			if (NeedsAttack && Partner.Automatic)
 			{
 				int preferred = Victory || RuntimeAnimUtil.IsDie(hash) ? Hash.AttackT :
@@ -256,6 +261,69 @@ namespace Combat
 			Playing = false;
 		}
 
+		// This information belongs to a single live pass. Snapshot deliberately
+		// leaves it behind when the user adds the exchange to a playlist.
+		[NonSerialized] private ViewerAction exercise;
+		internal string ForcedReason { get; private set; }
+		internal bool StagingReady => exercise?.Action == "Ready";
+		internal bool HoldStance => exercise != null && (Action == "IdleNormal" || Action == "IdleDying" || Action == "RelaxLoop");
+		internal bool RunOnly => exercise != null && IsRun && !RunIn;
+
+		internal void SetExercise(ViewerAction target)
+		{
+			int side = target.ActorSide;
+			if (SlotFor(side) != target.Slot || !target.Clip || RequiresScript) return;
+			var cue = Cue(side);
+			if ((cue.Action == target.Action && cue.Clip == target.Clip) ||
+				(side != AttackSide && cue.Automatic && target.Action == "Ready"))
+				exercise = target;
+			// Leave both fighters fully in frame with the default side camera.
+			if (RunOnly) startingGap = 9;
+		}
+
+		// A cue on the contact frame cannot demonstrate the pose. Allow a
+		// short blend before the first hit (even a dummy hit) or projectile.
+		internal static bool HasReadyWindow(AnimationClip attack)
+		{
+			float cue = float.PositiveInfinity;
+			foreach (var ev in attack.events)
+			{
+				if (ev.functionName == "相手動作" && ev.stringParameter == "Ready") cue = Mathf.Min(cue, ev.time);
+				if (ev.functionName == "命中" || ev.functionName == "発射") return ev.time - cue >= .15f;
+			}
+			return false;
+		}
+
+		// Keep an explicitly chosen opponent attack. For automatic partners,
+		// prefer a real Ready cue or the matching slash direction when possible.
+		private bool PreferAttack(PrefetchedSignal signal, Phase phase)
+		{
+			if (StagingReady) return HasReadyWindow(signal.Clip);
+			return signal.HitSignal != null && MotionSelect.SuggestDamage(phase, signal.HitSignal) == hash;
+		}
+
+		private void StageReady(Character defender, float seconds, string reason)
+		{
+			ForcedReason = reason;
+			defender.FSM.Add(new ActionPlay(defender, Hash.Ready, waitIdle: false, startTime: 0f));
+			defender.FSM.Add(new ActionWaitTime(defender, seconds));
+		}
+
+		internal void StageExercise(Character attacker, Phase phase)
+		{
+			if (exercise == null) return;
+			if (StagingReady)
+			{
+				if (HasReadyWindow(attacker.Prefetched[phase.AttackHash].Clip)) return;
+				StageReady(attacker.Enemy, Mathf.Min(.45f, exercise.Clip.length),
+					"The attack lacks an early Ready cue. The viewer plays the pose before the strike.");
+			}
+			else if (Finisher) ForcedReason = "The viewer makes this strike lethal.";
+			else if (hash == Hash.Repelled) ForcedReason = "The viewer makes the opponent block.";
+			else if (Receiving) ForcedReason = "The viewer sets the defender’s response to the selected animation.";
+			else if (Cue(actorSide).Attack && !RunIn && Cue(actorSide).Pinned) ForcedReason = "The viewer selects this attack for the fighter.";
+		}
+
 		internal bool Pair(Character attacker, Phase phase)
 		{
 			if (!Exchange) return false;
@@ -266,6 +334,21 @@ namespace Combat
 				return CanConnect(signal, attacker.Magic, attacker.Throwing, NeedsAvoid(phase.DamageHash));
 			}
 
+			bool autoReady = StagingReady && Action == "Attack*";
+			bool slash = exercise != null && Partner.Automatic &&
+				(hash == Hash.DamageMidDU || hash == Hash.DamageMidUD || hash == Hash.DamageMidB);
+			if (autoReady || slash)
+			{
+				// Do not turn a regular hit into a critical or a finisher.
+				if (CanAttack(phase.AttackHash) && PreferAttack(attacker.Prefetched[phase.AttackHash], phase)) return true;
+				foreach (int candidate in Attacks)
+				{
+					if (candidate == Hash.AttackC || candidate == Hash.AttackT || !CanAttack(candidate)) continue;
+					if (!PreferAttack(attacker.Prefetched[candidate], phase)) continue;
+					phase.AttackHash = candidate;
+					return true;
+				}
+			}
 			if (CanAttack(phase.AttackHash)) return true;
 			if (RunIn)
 			{
@@ -280,7 +363,7 @@ namespace Combat
 				Exchange = false;
 				return false;
 			}
-			if (NeedsAttack && Partner.Automatic)
+			if ((NeedsAttack || autoReady) && Partner.Automatic)
 			{
 				foreach (int candidate in Attacks)
 				{
@@ -291,7 +374,7 @@ namespace Combat
 			}
 			// A pinned clip can still play on its own. A row with no such
 			// clip must report a failed pairing instead of silently succeeding.
-			if (!Clip) Playing = false;
+			if (!Clip && !StagingReady) Playing = false;
 			Exchange = false;
 			return false;
 		}
@@ -312,7 +395,27 @@ namespace Combat
 		// Poses, transitions and loops occupy one turn. A victory pose follows the winning blow.
 		internal void AppendPose(Character actor)
 		{
+			if (StagingReady && !Exchange)
+			{
+				StageReady(actor.Enemy, exercise.Clip.length, "No attack could connect. The defender plays Ready while the opponent waits.");
+				return;
+			}
 			if (!Clip || RunIn || (Exchange && !Victory)) return;
+			if (RunOnly)
+			{
+				// Let the game's movement controller accelerate and brake. Leave room for
+				// deceleration and both fighters instead of queuing a strike to stop it.
+				const float stopGap = 3f;
+				actor.FSM.Add(new ActionInvoke(() =>
+				{
+					actor.Turn.SetToEnemy();
+					actor.Move.RunTo(actor.Enemy.Pos2D, hash == Hash.RunLoop);
+				}));
+				actor.FSM.Add(new ActionWaitFunc(actor, c => c.SqDistToEnemy2D > stopGap * stopGap));
+				actor.FSM.Add(new ActionInvoke(actor.Move.Brake));
+				actor.FSM.Add(new ActionWaitTime(actor, actor.Move.TimeToZero));
+				return;
+			}
 			bool running = hash == Hash.RunStart || hash == Hash.RunLoop;
 			actor.FSM.Add(new ActionInvoke(() =>
 			{
