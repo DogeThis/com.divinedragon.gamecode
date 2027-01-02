@@ -13,6 +13,19 @@ namespace Combat.SituationConverter
 			InterruptCamera = CameraPosition.NoSpecific;
 		}
 
+		private CameraPosition ReturnCamera()
+		{
+			var camera = DataSet.Switch.CurrentCamera;
+			// A flying critical can interrupt the viewer's opening blend.
+			// Return to the destination camera when the critical ends.
+			if (camera == CameraPosition.Transition && CombatViewer.Instance &&
+				DataSet.Record != null && DataSet.Record == CombatViewer.Instance.Record &&
+				DataSet.Switch[camera] is BaseTransitionCameraController transition && transition.TargetCamera &&
+				transition.TargetCamera.Positions?.Count > 0)
+				return transition.TargetCamera.Positions[0];
+			return camera;
+		}
+
 		public override CameraPosition Convert(CameraSituation situation, string arg)
 		{
 			bool finish = false;
@@ -32,7 +45,7 @@ namespace Combat.SituationConverter
 					InterruptCamera = NameToPosition(arg);
 					if (MainCamera == CameraPosition.NoSpecific)
 					{
-						MainCamera = DataSet.Switch.CurrentCamera;
+						MainCamera = ReturnCamera();
 						if (MainCamera == CameraPosition.NoSpecific)
 						{
 							return InterruptCamera;
@@ -67,7 +80,7 @@ namespace Combat.SituationConverter
 			{
 				if (MainCamera == CameraPosition.NoSpecific)
 				{
-					MainCamera = DataSet.Switch.CurrentCamera;
+					MainCamera = ReturnCamera();
 				}
 
 				if (MainCamera != CameraPosition.NoSpecific && DataSet.Switch[MainCamera] != null)

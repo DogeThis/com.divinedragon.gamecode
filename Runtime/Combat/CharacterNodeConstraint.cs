@@ -2,6 +2,9 @@ using UnityEngine;
 
 namespace Combat
 {
+	// Move authored camera nodes from the saddle to the mount's root space
+	// before CameraControllerSelfie reads them in LateUpdate.
+	[DefaultExecutionOrder(-2)]
 	[DisallowMultipleComponent]
 	public abstract class CharacterNodeConstraint : MonoBehaviour
 	{

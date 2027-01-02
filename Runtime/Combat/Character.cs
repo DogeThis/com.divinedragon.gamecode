@@ -923,6 +923,21 @@ namespace Combat
 			return result;
 		}
 
+		// The rider's height alone is not enough for a flying preview.
+		// Keep one mesh reference and read its scale after proportions apply.
+		private SkinnedMeshRenderer viewerWing;
+		internal float ViewerWingspan()
+		{
+			if (!viewerWing)
+			{
+				foreach (var skin in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+					if (skin.sharedMesh && (!viewerWing || skin.sharedMesh.bounds.size.x > viewerWing.sharedMesh.bounds.size.x))
+						viewerWing = skin;
+			}
+			float width = viewerWing ? viewerWing.sharedMesh.bounds.size.x * Mathf.Abs(viewerWing.transform.lossyScale.x) : 0;
+			return Mathf.Max(width, Builder.Appearance.GetBodySize() * 3);
+		}
+
 		public float GetTall()
 		{
 			if (!cached_Builder)
@@ -1096,6 +1111,7 @@ namespace Combat
 		private void SetupByRace()
 		{
 			AnimName.Race race = Builder.Appearance.Race;
+			if (Builder.Ride) ReinsController.Connect(Joint["hand_cns"]);
 			if (AnimName.IsHuman(race))
 			{
 				Builder.Body.AddComponent<CharacterLyingHuman>();

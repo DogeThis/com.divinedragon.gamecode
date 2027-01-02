@@ -378,9 +378,7 @@ namespace Combat
 		}
 
 		/// <summary>
-		/// In the game the two masters come out of their map units during the transition camera, so
-		/// Character.ManualAwakeForCombat leaves them at fade 0 (IsAppearedFromBeginning is false when the GameStatus has a Unit).
-		/// The viewer has no map, so they are faded in here.
+		/// The viewer has no map units to stand in for the two fighters during the opening transition.
 		/// </summary>
 		private static void ShowMasters()
 		{
@@ -397,6 +395,9 @@ namespace Combat
 					continue;
 				}
 
+				// The startup tween would undo this on the very next frame,
+				// making the fighters blink out at the start of the dive.
+				chr.CombatStartFadeDisposable?.Dispose();
 				chr.DitherFade.SetFadeAlpha(1f);
 				// The fader only un-hides the meshes (Puppet -> Combat_Character layer) when its alpha changes, so set it directly.
 				chr.IsVisible = true;

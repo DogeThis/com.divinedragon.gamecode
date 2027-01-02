@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
 
 namespace Combat
 {
@@ -1054,24 +1055,45 @@ namespace Combat
 			load(WinLoop, ref WinLoopR);
 			static void load(AnimAsset body, ref AnimAsset ride)
 			{
-				if (body)
+				if (!body)
 				{
-					body.LoadAsync();
-					if (AnimName.IsRide(body.Name))
-					{
-						string name = body.Name;
-						ride = new AnimAsset(StrOpe.i + name.Substring(0, 11) + "R" + name.Substring(12));
-						if (!ride.FileExists())
-						{
-							AnimAsset current = ride;
-							string rideName = current.Name;
-							current.Name = StrOpe.i + rideName.Substring(0, 18) + "000" + rideName.Substring(21);
-						}
-
-						ride.LoadAsync();
-					}
+					ride?.Dispose();
+					ride = null;
+					return;
 				}
+				body.LoadAsync();
+				string name = ResolveRideClip(body.Name, HasClip);
+				if (ride?.Name == name) return;
+				ride?.Dispose();
+				ride = name == null ? null : new AnimAsset(name);
+				ride?.LoadAsync();
 			}
+		}
+
+		// ResourceManager.FileExists only indexes ResourceLocationMap. The editor's
+		// extracted game catalog is a separate locator, also used by LoadAsync.
+		private static bool HasClip(string name)
+		{
+			string path = AssetName.MakeAddressablesPath(name);
+			foreach (var locator in Addressables.ResourceLocators)
+				if (locator.Locate(path, typeof(AnimationClip), out var matches) && matches.Count > 0) return true;
+			return false;
+		}
+
+		private static string ResolveRideClip(string name, Func<string, bool> available)
+		{
+			// Only game-format riders
+			// (uAnim_Lnd0DF-Mg1_c350_IdleNormal) have the ID at offsets 18–20.
+			if (string.IsNullOrEmpty(name) || name.Length < 23 || !name.StartsWith("uAnim_", StringComparison.Ordinal)
+				|| name.IndexOf('-') != 12 || name[16] != '_' || name[17] != 'c' || name[21] != '_' ||
+				!AnimName.IsRide(name)) return null;
+			if (!char.IsDigit(name[18]) || !char.IsDigit(name[19]) || !char.IsDigit(name[20])) return null;
+			string ride = AnimName.ToRideName(name);
+			if (string.IsNullOrEmpty(ride)) return null;
+			if (available(ride)) return ride;
+			if (string.CompareOrdinal(ride, 18, "000", 0, 3) == 0) return null;
+			string generic = ride.Substring(0, 18) + "000" + ride.Substring(21);
+			return available(generic) ? generic : null;
 		}
 
 		public bool IsLoading()

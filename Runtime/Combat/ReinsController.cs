@@ -6,8 +6,19 @@ namespace Combat
 {
 	[DefaultExecutionOrder(-470)]
 	[DisallowMultipleComponent]
-	public abstract class ReinsController : MonoBehaviour
+	public class ReinsController : MonoBehaviour
 	{
+		// The template's extracted ReinsController_Bridge can be an empty
+		// MonoBehaviour. Restore its rig bindings on the runtime instance only.
+		internal static void Connect(Transform hand)
+		{
+			if (!hand || hand.GetComponent<ReinsController>() || !hand.GetComponent("ReinsController_Bridge")) return;
+			var reins = hand.gameObject.AddComponent<ReinsController>();
+			reins.names.Add("c_reins_loc");
+			reins.names.Add("l_wpn1_loc");
+			reins.Weight = 1f;
+		}
+
 		private Character _cp;
 		private bool m_bInitialized;
 		private Vector3 m_LastPos;
@@ -102,12 +113,11 @@ namespace Combat
 			}
 			else
 			{
+				// The rider may cross the field before taking the reins again.
+				// Do not extrapolate that entire displacement on reattachment.
+				m_LastPos = Vector3.zero;
 				transform.SetPositionAndRotation(a.position, a.rotation);
 			}
-		}
-
-		protected ReinsController()
-		{
 		}
 	}
 }

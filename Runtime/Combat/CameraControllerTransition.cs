@@ -29,6 +29,7 @@ namespace Combat
 		private float DetourDegree { get; set; }
 
 		private bool m_DoRotateTarget;
+		private bool m_FramedFlight;
 		private CustomRadialBlur m_RdialBlur;
 		private float WaitProgress;
 		protected override float TransitionTimeStart
@@ -72,6 +73,7 @@ namespace Combat
 		internal override void StartTransition(BaseCameraController nextCam)
 		{
 			ProgressTime = 0f;
+			m_FramedFlight = false;
 			GetSourceInfo();
 			ChangeTaget(nextCam);
 			Phase = TransitonPhase.Start;
@@ -123,7 +125,7 @@ namespace Combat
 			switch (Phase)
 			{
 				case TransitonPhase.Start:
-					GetSourceInfo();
+					if (!m_FramedFlight) GetSourceInfo();
 					info = ZoomInCameraPos();
 					break;
 				case TransitonPhase.Wait:
@@ -191,6 +193,14 @@ namespace Combat
 			TargetCamera.UpdatePosition(false);
 			Vector3 targetFollow = TargetCamera.Follow.position;
 			Vector3 targetLookAt = TargetCamera.LookAt.position;
+			// Mounts can finish loading after StartTransition. Align the opening
+			// overview once, before blending toward the moving side camera.
+			if (!m_FramedFlight && TargetCamera is CameraControllerSide side && side.FramingFlight)
+			{
+				SourceFollow += targetLookAt - SourceLookAt;
+				SourceLookAt = targetLookAt;
+				m_FramedFlight = true;
+			}
 			float weight = 1f - StartCurve.Evaluate(ProgressTime);
 			SetCameraSetting(weight);
 			Vector3 sourceFollow = GetFixedSourceFollow(weight, RotateStartHeightStart);
@@ -306,7 +316,15 @@ namespace Combat
 		private void SetCameraSetting(float t)
 		{
 			float progress = Progress;
-			ViewMode.SetTransition(progress);
+			var camera = Camera.main;
+			ViewMode.SetTransition(camera, progress);
+			// The viewer has no map units to stand in for the combat models.
+			// Show the approach without advancing the camera or physics clock.
+			var viewer = CombatViewer.Instance;
+			if (camera && progress <= ViewMode.ModeThreshold && viewer && viewer.Record != null && Layer.Shift.Renderer >= 0 &&
+				(viewer.Record.CombatStyle.Any(CombatStyle.Dive) ||
+				TargetCamera is CameraControllerSide side && side.FramingFlight))
+				camera.cullingMask |= 1 << Layer.Shift.Renderer;
 			VCam.m_Lens.FieldOfView = Mathf.Lerp(SourceFov, Kaneko.GetFov(TargetCamera.VCam), t);
 			SSS = Mathf.Lerp(0f, TargetSSS, t);
 			TargetCamera.SSS = 0f;
